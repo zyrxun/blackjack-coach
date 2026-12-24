@@ -592,7 +592,17 @@ body[data-cardart="anime"] .card.black.face-card .face.front {
 }
 body[data-cardart="anime"] .card.face-card .pip { opacity: 0.3; }
 
-/* card-art picker: invisible secret control, fixed so it's on every screen — hover its corner spot to reveal */
+/* installed app: keep content clear of notches / home indicator */
+@media (display-mode: standalone), (display-mode: fullscreen) {
+  body {
+    padding-top: env(safe-area-inset-top);
+    padding-bottom: env(safe-area-inset-bottom);
+    padding-left: env(safe-area-inset-left);
+    padding-right: env(safe-area-inset-right);
+  }
+}
+
+/* card-art picker: invisible secret control, fixed so it's on every screen */
 #art-secret-wrap { position: fixed; top: 8px; right: 12px; z-index: 40; display: flex; }
 #art-secret {
   width: 34px; height: 34px; border-radius: 50%;

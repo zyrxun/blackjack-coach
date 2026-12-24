@@ -2,9 +2,17 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Blackjack Coach — count cards & play perfect strategy</title>
-<link rel="stylesheet" href="src/styles.css?v=2">
+<meta name="theme-color" content="#123B26">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="BJ Coach">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="src/styles.css?v=3">
 </head>
 <body>
 <header class="topbar">
@@ -294,5 +302,11 @@
 
 <div id="modal" class="modal hidden"><div id="modal-box" class="modal-box"></div></div>
 <script type="module" src="src/ui/app.js"></script>
+<script>
+  // install as app (iOS home screen / Android install prompt)
+  if ('serviceWorker' in navigator) {
+    addEventListener('load', () => navigator.serviceWorker.register('sw.js'));
+  }
+</script>
 </body>
 </html>
