@@ -2,9 +2,10 @@
 import { Table } from '../engine/blackjack.js';
 import { handValue } from '../engine/hand.js';
 import { withDeviations, basicStrategy, insuranceDeviation, betSpread, ACTION_NAMES } from '../engine/strategy.js';
-import { evaluateActionsAV, evaluateInsurance } from '../engine/evaluator.js';
-import { cardNode, el, showModal, hideModal, fmtMoney, flipUp } from './cards.js';
-import { load, save } from './store.js';
+import { evaluatePlays, rankOdds } from '../engine/ev.js';
+import { cardNode, el, showModal, hideModal, fmtMoney, flipUp, signed } from './cards.js';
+import { whyText, deviationText } from './explain.js';
+import { save } from './store.js';
 import { sfx, setSoundEnabled } from './sound.js';
 import { openGlossary } from './glossary.js';
 
@@ -25,6 +26,10 @@ let roundSeq = 0;
 let settleFxSeq = -1;
 let holeKeys = new Set();   // dealer cards currently (or last seen) face down
 let lastBankroll = null;    // for the HUD bankroll bump
+let hintShown = false;      // coach answer revealed for the current decision
+let roundsSinceCheck = 0;
+
+const SEATS = [{ name: 'Kohaku', art: 'JD' }, { name: 'Yoru', art: 'QS' }];
 
 // ---------- lifecycle ----------
 export function initPlay(stateRef, goto) {
@@ -131,7 +136,7 @@ function startRun(id) {
   if (!run || run.busted) { gotoFn('runs'); return; }
   run.lastPlayed = Date.now();
   save(state);
-  table = new Table(GAME_RULES);
+  table = new Table({ ...GAME_RULES, others: state.settings.others });
   table.bankroll = run.bankroll;
   pendingBet = GAME_RULES.minBet;
   countVisible = state.settings.showCount;
@@ -152,11 +157,21 @@ function nextRound() {
 }
 
 function dealRound() {
-  if (!table) return;
+  if (!table || (table.round && table.round.phase !== 'settle')) return;
   if (table.bankroll < table.rules.minBet) { endRun('bust'); return; }
-  const grade = table.lastShuffleCount;
+  // with the count hidden, stop now and then to check it
+  if (!countVisible && state.settings.shuffleQuiz && table.counter.seen > 0 && !table.shoe.needsShuffle && ++roundsSinceCheck >= 6) {
+    roundsSinceCheck = 0;
+    askCountCheck('Quick check. What is the running count?', table.runningCount, dealRound);
+    return;
+  }
+  const grade = table.shoe.needsShuffle ? table.runningCount : null;
+  if (grade !== null) roundsSinceCheck = 0;
   const bet = Math.max(table.rules.minBet, Math.min(pendingBet, table.bankroll));
   pendingBet = bet;
+  hintShown = false;
+  table.shuffleIfDue();
+  const betNote = gradeBet(bet, table.trueCount);
   table.startRound(bet);
   roundSeq++;
   holeKeys.clear();
@@ -166,7 +181,8 @@ function dealRound() {
   setTimeout(() => sfx('card'), 120);
   hideBanner();
   setMessage('');
-  if (grade !== null && state.settings.shuffleQuiz) askShuffleQuiz(grade);
+  if (betNote && state.settings.feedback) renderBanner('bad', '💰', betNote, '');
+  if (grade !== null && state.settings.shuffleQuiz) askCountCheck('Shuffle! What was the running count?', grade);
   renderAll();
 }
 
@@ -198,6 +214,17 @@ function coinBurst(host, n = 12) {
   }
 }
 
+// bets are half the skill: check the size against the count (never blame a short bankroll)
+function gradeBet(bet, tc) {
+  const want = Math.min(betSpread(tc, table.rules.minBet), table.bankroll);
+  const low = tc >= 2 && bet < want / 2;
+  const high = tc <= 1 && bet > table.rules.minBet * 2;
+  run.bets = (run.bets || 0) + 1;
+  if (!low && !high) { run.betsRight = (run.betsRight || 0) + 1; return null; }
+  return low ? `Bet too small. At true count ${signed(tc)} you have the edge: the ramp says ${fmtMoney(want)}.`
+    : `Bet too big. At true count ${signed(tc)} there is little or no edge to bet on: the ramp says ${fmtMoney(want)}.`;
+}
+
 function snapshot() {
   const r = table.round;
   const h = r.hands[r.active];
@@ -205,7 +232,6 @@ function snapshot() {
     cards: h.cards.slice(),
     up: r.dealer[0].card,
     allowed: table.availableActions(r.active).slice(),
-    remaining: table.shoe.cards.slice(),
     bet: h.bet,
     tc: table.trueCount,
     rules: { hitSoft17: table.rules.hitSoft17 },
@@ -217,6 +243,7 @@ function doAction(action) {
   const pre = snapshot();
   if (!pre.allowed.includes(action)) return;
   table.playerAction(action);
+  hintShown = false;
   sfx(action === 'H' || action === 'D' ? 'card' : 'flip');
   run.bankroll = table.bankroll;
   if (state.settings.feedback) gradeDecision(pre, action);
@@ -226,11 +253,12 @@ function doAction(action) {
 
 function resolveInsurance(take) {
   if (table?.round?.phase !== 'insurance') return;
-  const remaining = table.shoe.cards.slice();
+  const tc = table.trueCount;
   const bet = table.round.bet;
+  hintShown = false;
   table.resolveInsurance(take);
   run.bankroll = table.bankroll;
-  if (state.settings.feedback) gradeInsurance(remaining, take, bet);
+  if (state.settings.feedback) gradeInsurance(tc, take, bet);
   save(state);
   renderAll();
 }
@@ -247,13 +275,9 @@ function gradeDecision(pre, action) {
   if (!pre.allowed.includes(expected)) expected = basicStrategy(pre.cards, pre.up, opts);
   const correct = action === expected;
 
-  const evs = evaluateActionsAV({
-    playerCards: pre.cards, dealerUp: pre.up, remaining: pre.remaining,
-    rules: pre.rules, actions: pre.allowed, sims: 120,
-  });
-  const chosenEv = evs[action] ?? 0;
-  const bestEv = Math.max(...Object.values(evs));
-  const cost = correct ? 0 : Math.max(0, bestEv - chosenEv) * pre.bet;
+  // half a point up, because the true count was rounded down
+  const evs = evaluatePlays({ cards: pre.cards, dealerUp: pre.up, trueCount: pre.tc + 0.5, h17: pre.rules.hitSoft17, actions: pre.allowed });
+  const cost = correct ? 0 : Math.max(0, evs[expected] - evs[action]) * pre.bet;
 
   run.decisions++;
   if (correct) {
@@ -267,12 +291,15 @@ function gradeDecision(pre, action) {
     run.evLostUsd += cost;
     sfx('wrong');
   }
-  showBanner({ correct, deviation: rec.deviation, action, expected, evs, cost, allowed: pre.allowed });
+  const basic = basicStrategy(pre.cards, pre.up, opts);
+  const why = rec.deviation ? deviationText(rec.deviation, expected, basic, pre.tc) : whyText({ cards: pre.cards, dealerUp: pre.up }, expected);
+  showBanner({ correct, deviation: rec.deviation, action, expected, evs, cost, why });
 }
 
-function gradeInsurance(remaining, take, bet) {
-  const ev = evaluateInsurance(remaining); // per $1 of insurance
-  const correct = take === (ev >= 0);
+function gradeInsurance(tc, take, bet) {
+  const ev = 3 * rankOdds(tc + 0.5)[10] - 1; // per $1 of insurance, judged on what the count can tell you
+  const right = insuranceDeviation(tc);
+  const correct = take === right;
   const cost = correct ? 0 : Math.abs(ev) * (bet / 2);
   run.decisions++;
   if (correct) {
@@ -286,33 +313,25 @@ function gradeInsurance(remaining, take, bet) {
     run.evLostUsd += cost;
     sfx('wrong');
   }
-  const why = `Insurance EV ≈ ${ev >= 0 ? '+' : ''}${ev.toFixed(2)} per $1 (breaks even at ~1/3 tens) — ${ev >= 0 ? 'take it' : 'decline it'}.`;
+  const why = right ? `True count is ${signed(tc)}. At +3 or more there are enough tens left, so take it.`
+    : `True count is ${signed(tc)}. Below +3 there are not enough tens left, so say no.`;
   showBannerRaw(correct, take ? 'Insurance taken' : 'Insurance declined', why, cost);
 }
 
-function showBanner({ correct, deviation, action, expected, evs, cost, allowed }) {
-  const icon = deviation ? '⭐' : correct ? '✓' : '✗';
-  const what = ACTION_NAMES[action];
-  const recTxt = d => d ? ` <span class="fb-cost">(deviation ${d.name} at TC ≥ ${d.index > 0 ? '+' : ''}${d.index})</span>` : '';
-  let main;
-  if (correct && deviation) {
-    main = `<span class="fb-cost">DEVIATION</span> — ${deviation.name}: ${what} at TC ≥ ${deviation.index > 0 ? '+' : ''}${deviation.index}. You had it.`;
-  } else if (correct) {
-    main = `${what} is right${recTxt(deviation)}.`;
-  } else {
-    main = `${what}? Best was <b>${ACTION_NAMES[expected]}</b>${recTxt(deviation)}.`;
-  }
-  const evStr = Object.entries(evs).filter(([a]) => allowed.includes(a))
-    .sort((x, y) => y[1] - x[1])
-    .map(([a, v]) => `${ACTION_NAMES[a]} ${v >= 0 ? '+' : ''}${v.toFixed(2)}`)
+function showBanner({ correct, deviation, action, expected, evs, cost, why }) {
+  const icon = correct ? (deviation ? '⭐' : '✓') : '✗';
+  const main = correct ? `<b>${ACTION_NAMES[action]}</b> is right. ${deviation ? why : ''}`
+    : `<b>${ACTION_NAMES[expected]}</b>, not ${ACTION_NAMES[action].toLowerCase()}. ${why}`;
+  const evStr = Object.entries(evs).sort((x, y) => y[1] - x[1])
+    .map(([a, v]) => `${ACTION_NAMES[a]} ${v >= 0 ? '+' : '−'}${Math.abs(v).toFixed(2)}`)
     .join(' · ');
-  const costStr = cost > 0.005 ? `<span class="fb-cost">cost ≈ ${fmtMoney(cost)}</span>` : '';
-  renderBanner(correct ? 'ok' : 'bad', icon, main, `${evStr}<br>${costStr}`);
+  const costStr = cost > 0.005 ? `<span class="fb-cost">cost about ${fmtMoney(Math.round(cost * 100) / 100)}</span>` : '';
+  renderBanner(correct ? 'ok' : 'bad', icon, main, `<span title="Average result per unit bet">${evStr}</span>${costStr ? '<br>' + costStr : ''}`);
   if (deviation) document.getElementById('play-feedback').classList.add('dev');
 }
 
 function showBannerRaw(correct, title, why, cost) {
-  const costStr = cost > 0.005 ? `<span class="fb-cost">cost ≈ ${fmtMoney(cost)}</span>` : '';
+  const costStr = cost > 0.005 ? `<span class="fb-cost">cost about ${fmtMoney(Math.round(cost * 100) / 100)}</span>` : '';
   renderBanner(correct ? 'ok' : 'bad', correct ? '✓' : '✗', `<b>${title}</b> — ${why}`, costStr);
 }
 
@@ -321,7 +340,7 @@ function renderBanner(cls, icon, mainHtml, evHtml) {
   b.className = `fb-banner ${cls}`;
   b.innerHTML = `<span class="fb-icon">${icon}</span><span class="fb-main">${mainHtml}</span><span class="fb-ev">${evHtml || ''}</span>`;
   clearTimeout(bannerTimer);
-  bannerTimer = setTimeout(hideBanner, 6000);
+  bannerTimer = setTimeout(hideBanner, cls === 'bad' ? 12000 : 6000);
 }
 
 function hideBanner() {
@@ -356,11 +375,13 @@ function renderHud() {
     <div class="hud-box"><span class="v" style="color:${run.net > 0 ? 'var(--good)' : run.net < 0 ? 'var(--bad)' : 'inherit'}">${run.net > 0 ? '+' : ''}${fmtMoney(run.net)}</span><span class="k">net · ${run.rounds} rds</span></div>
     <div class="hud-box"><span class="v" style="color:var(--gold-text)">${run.evLostUsd > 0.005 ? '-' + fmtMoney(run.evLostUsd) : '$0'}</span><span class="k">EV lost</span></div>
     <div class="hud-box"><span class="v">${acc}%</span><span class="k">accuracy${run.decisions ? ` (${run.correct}/${run.decisions})` : ''}</span></div>
+    <div class="hud-box"><span class="v">${run.bets ? Math.round(100 * (run.betsRight || 0) / run.bets) + '%' : '—'}</span><span class="k">bets on count</span></div>
     <div class="hud-box"><span class="v ${run.streak >= 3 ? 'hud-flame' : ''}">${run.streak >= 3 ? '🔥' : ''}${run.streak}×</span><span class="k">streak</span></div>
     <div class="hud-box"><span class="v">${run.points}</span><span class="k">pts · ${rank(acc, run.decisions)}</span></div>
     </div>
     <div class="hud-tools">
     <button class="hud-btn ${state.settings.feedback ? '' : 'off'}" id="hud-feedback" title="Instant feedback" aria-label="Instant feedback" aria-pressed="${state.settings.feedback}">🎯</button>
+    <button class="hud-btn ${state.settings.others ? '' : 'off'}" id="hud-others" title="Other players at the table" aria-label="Other players at the table: ${state.settings.others}">👥${state.settings.others || ''}</button>
     <button class="hud-btn ${state.settings.sound ? '' : 'off'}" id="hud-sound" title="Sound" aria-label="Sound" aria-pressed="${state.settings.sound}">🔊</button>
     <button class="hud-btn" id="hud-glossary" title="What do these words mean?" aria-label="What do these words mean?">📖</button>
     <button class="hud-btn" id="hud-cash" title="Cash out and end the run" aria-label="Cash out and end the run">💵</button>
@@ -371,6 +392,15 @@ function renderHud() {
     state.settings.feedback = !state.settings.feedback;
     save(state);
     renderHud();
+  });
+  document.getElementById('hud-others').addEventListener('click', () => {
+    state.settings.others = (state.settings.others + 1) % (SEATS.length + 1);
+    table.rules.others = state.settings.others;
+    save(state);
+    renderHud();
+    renderBanner('', '👥', state.settings.others
+      ? `${SEATS.slice(0, state.settings.others).map(s => s.name).join(' and ')} will join from the next round. Count their cards too.`
+      : 'You will be alone at the table from the next round.', '');
   });
   document.getElementById('hud-glossary').addEventListener('click', () => openGlossary());
   document.getElementById('hud-sound').addEventListener('click', () => {
@@ -425,10 +455,10 @@ function setMessage(html, cls) {
   m.innerHTML = html ? `<span class="msg-pop ${cls || ''}">${html}</span>` : '';
 }
 
-function outcomeText(results) {
-  const total = results.reduce((s, r) => s + r.net, 0);
+function outcomeText(results, insurance) {
+  const total = results.reduce((s, r) => s + r.net, 0) + insurance;
   const names = { bj: 'BLACKJACK!', win: 'Win', lose: 'Lose', push: 'Push', bust: 'Bust', surrender: 'Surrender' };
-  const label = results.map(r => names[r.outcome]).join(' · ');
+  const label = results.map(r => names[r.outcome]).join(' · ') + (insurance > 0 ? ' · Insurance pays' : insurance < 0 ? ' · Insurance lost' : '');
   return `${label} <span class="${total > 0 ? 'win' : total < 0 ? 'lose' : 'push'}">${total > 0 ? '+' : ''}${fmtMoney(total)}</span>`;
 }
 
@@ -472,6 +502,11 @@ function renderAll() {
       badge.classList.remove('hidden');
     } else badge.classList.add('hidden');
   } else badge.classList.add('hidden');
+
+  // the other seats
+  $('play-others').replaceChildren(...(r ? r.others.map((o, i) => el('div', { class: 'seat' },
+    el('div', { class: 'seat-cards' }, ...o.cards.map(c => cardNode(c, { small: true }))),
+    el('div', { class: 'seat-name' }, `${SEATS[i].name} ${handValue(o.cards).total}${o.result ? ` · ${o.result}` : ''}`))) : []));
 
   // player hands
   const handsRow = $('play-hands');
@@ -545,10 +580,10 @@ function renderAll() {
   // settle effects + bookkeeping
   if (r && r.phase === 'settle' && r.results) {
     const anyBj = r.results.some(x => x.outcome === 'bj');
-    const totalNet = r.results.reduce((s, x) => s + x.net, 0);
+    const totalNet = r.results.reduce((s, x) => s + x.net, 0) + r.insuranceNet;
     setMessage(anyBj
-      ? `<span class="bj-banner">BLACKJACK!</span> <span class="${r.results[0].net > 0 ? 'win' : 'push'}">${r.results[0].net >= 0 ? '+' : ''}${fmtMoney(r.results[0].net)}</span>`
-      : outcomeText(r.results));
+      ? `<span class="bj-banner">BLACKJACK!</span> <span class="${totalNet > 0 ? 'win' : 'push'}">${totalNet >= 0 ? '+' : ''}${fmtMoney(totalNet)}</span>`
+      : outcomeText(r.results, r.insuranceNet));
     if (settleFxSeq !== roundSeq) {
       settleFxSeq = roundSeq;
       sfx(anyBj ? 'bj' : totalNet > 0 ? 'win' : totalNet < 0 ? 'lose' : 'push');
@@ -583,43 +618,36 @@ function renderAll() {
 function renderCoach() {
   const box = document.getElementById('play-coach');
   const r = table?.round;
-  if (!state.settings.coachHints) {
-    box.innerHTML = 'Coach hints are off — enable them in Settings.';
+  const mode = state.settings.coachMode;
+  if (mode === 'off') {
+    box.textContent = 'The coach is off. Turn it on in Settings.';
     return;
   }
-  if (!r || r.phase !== 'player') {
+  // "ask" keeps the answer hidden until you want it, so you decide first
+  const reveal = (question, html) => {
+    if (mode === 'show' || hintShown) { box.innerHTML = html; return; }
+    box.replaceChildren(el('span', {}, question + ' '),
+      el('button', { class: 'btn small', onclick: () => { hintShown = true; renderCoach(); } }, 'Show me'));
+  };
+  if (!r || r.phase === 'settle') {
     const tc = table.trueCount;
-    const sug = betSpread(tc, table.rules.minBet);
-    box.innerHTML = r && r.phase === 'insurance'
-      ? 'Insurance: normally never. It turns +EV near true count +3 — the feedback banner will grade it.'
-      : `Suggested bet at true count ${tc >= 0 ? '+' : ''}${tc}: <b>${fmtMoney(sug)}</b> (1–12 spread).`;
+    if (table.shoe.needsShuffle) { box.innerHTML = 'The cut card is out. The dealer shuffles before the next hand, so the count goes back to <b>0</b>.'; return; }
+    reveal('How much does the count say to bet?', `True count ${signed(tc)}: bet <b>${fmtMoney(betSpread(tc, table.rules.minBet))}</b>.`);
+    return;
+  }
+  if (r.phase === 'insurance') {
+    reveal('Is the true count +3 or more?', insuranceDeviation(table.trueCount)
+      ? `True count ${signed(table.trueCount)}: <b>take insurance</b>.` : `True count ${signed(table.trueCount)}: <b>no insurance</b>.`);
     return;
   }
   const h = r.hands[r.active];
+  if (!h) return;
   const up = r.dealer[0].card;
   const av = table.availableActions(r.active);
-  const opts = {
-    canDouble: av.includes('D'), canSplit: av.includes('P'),
-    canSurrender: av.includes('R'), das: table.rules.das,
-  };
+  const opts = { canDouble: av.includes('D'), canSplit: av.includes('P'), canSurrender: av.includes('R'), das: table.rules.das };
   const { action, deviation } = withDeviations(h.cards, up, table.trueCount, opts);
-  const basic = basicStrategy(h.cards, up, opts);
-  const tcStr = `<b>${table.trueCount >= 0 ? '+' : ''}${table.trueCount}</b>`;
-  if (deviation) {
-    box.innerHTML = `<span class="dev">DEVIATION — ${deviation.name}</span>: ${ACTION_NAMES[action]} at TC ≥ ${deviation.index > 0 ? '+' : ''}${deviation.index} (now ${tcStr}). Basic would be ${ACTION_NAMES[basic]}. <span class="why">The shoe is rich — change the play.</span>`;
-  } else {
-    box.innerHTML = `Basic strategy: <b>${ACTION_NAMES[action]}</b>. <span class="why">${tip(h.cards, up, action)}</span>`;
-  }
-}
-
-function tip(cards, up, action) {
-  const { total, soft } = handValue(cards);
-  const uv = up.rank === 'A' ? 'ace' : up.rank;
-  if (action === 'D') return `Doubles maximize money when the dealer is likely to bust (${uv} up).`;
-  if (action === 'P') return `Split to turn one hand into two strong ones against ${uv}.`;
-  if (action === 'S') return `${soft ? 'Soft ' : ''}${total} stands against ${uv} — dealer busts often here.`;
-  if (action === 'R') return `Surrender: this matchup loses more than half your bet on average.`;
-  return `${soft ? 'Soft ' : ''}${total} hits against ${uv} — standing loses long-term.`;
+  const why = deviation ? deviationText(deviation, action, basicStrategy(h.cards, up, opts), table.trueCount) : whyText({ cards: h.cards, dealerUp: up }, action);
+  reveal('What would you do here?', `<b>${ACTION_NAMES[action]}</b>. <span class="why">${why}</span>`);
 }
 
 function renderCount() {
@@ -632,7 +660,7 @@ function renderCount() {
   hdr.classList.toggle('hidden', !countVisible);
   hdr.classList.toggle('spicy', countVisible && Math.abs(tc) >= 2);
   if (!countVisible) {
-    box.innerHTML = '<div class="count-hidden">Count hidden — track it yourself! Click "show/hide" to check.</div>';
+    box.innerHTML = '<div class="count-hidden">The count is hidden. Keep it in your head, and I will check it now and then.</div>';
     return;
   }
   const tcCls = tc >= 2 ? 'good' : tc <= -1 ? 'bad' : '';
@@ -645,24 +673,29 @@ function renderCount() {
     s.addEventListener('click', () => openGlossary(s.dataset.gloss)));
 }
 
-function askShuffleQuiz(grade) {
-  const input = el('input', { type: 'number', step: '1', placeholder: 'running count' });
-  const verdict = el('div', { class: 'verdict' });
-  const ok = () => {
+function askCountCheck(question, answer, then) {
+  const input = el('input', { type: 'number', step: '1', placeholder: 'running count', 'aria-label': 'Running count' });
+  const verdict = el('div', { class: 'verdict', 'aria-live': 'polite' });
+  const btn = el('button', { class: 'btn primary', type: 'submit' }, 'Check');
+  let checked = false;
+  const form = el('form', {}, el('div', { style: 'font-weight:700; font-size:1.1em' }, question),
+    input, verdict, el('div', { style: 'margin-top:10px' }, btn));
+  form.addEventListener('submit', e => {
+    e.preventDefault();
+    if (checked) { hideModal(); if (then) then(); return; }
     const v = parseInt(input.value, 10);
     if (Number.isNaN(v)) return;
-    const good = v === grade;
-    verdict.textContent = good ? `✓ Correct — the count was ${grade > 0 ? '+' : ''}${grade}.` : `✗ It was ${grade > 0 ? '+' : ''}${grade} — you said ${v}.`;
+    checked = true;
+    const good = v === answer;
+    verdict.textContent = good ? `✓ Yes, ${signed(answer)}.` : `✗ It was ${signed(answer)}. You were ${Math.abs(v - answer)} off.`;
     verdict.className = 'verdict ' + (good ? 'ok' : 'no');
-    state.stats.play.countGrades.push({ when: Date.now(), actual: grade, guess: v });
+    state.stats.play.countGrades.push({ when: Date.now(), actual: answer, guess: v });
+    state.stats.play.countGrades = state.stats.play.countGrades.slice(-200);
     save(state);
     input.disabled = true;
-    btn.textContent = 'Continue';
-    btn.onclick = hideModal;
-  };
-  const btn = el('button', { class: 'btn primary', onclick: ok }, 'Check');
-  showModal(el('div', {},
-    el('div', { style: 'font-weight:700; font-size:1.1em' }, 'Shuffle! What was the running count?'),
-    input, verdict, el('div', { style: 'margin-top:10px' }, btn)));
+    btn.textContent = then ? 'Deal' : 'Continue';
+    btn.focus();
+  });
+  showModal(form);
   input.focus();
 }

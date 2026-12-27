@@ -1,9 +1,9 @@
 // app.js — screen router, settings UI, stats UI, bootstrap
 import { initPlay, enterRuns } from './play.js';
-import { initDrill, drillIsActive } from './drill.js';
+import { initDrill, enterDrill, drillIsActive } from './drill.js';
 import { initLessons, enterLessons } from './lessons.js';
 import { initTrainer, trainerIsActive } from './trainer.js';
-import { initStory, storyIsActive, enterStory, storyComplete } from './story.js';
+import { initStory, storyIsActive, enterStory, chartPassed, storyProgress } from './story.js';
 import { initLab, enterLab } from './lab.js';
 import { load, save, resetAll } from './store.js';
 import { setSoundEnabled } from './sound.js';
@@ -19,38 +19,31 @@ function applyTheme(t) {
   document.querySelector('meta[name="theme-color"]').content = bar;
 }
 
-// the tables unlock after the school: all 6 lessons + the full story path
-const TEACHING_LESSONS = ['why', 'values', 'running', 'true', 'betting', 'i18'];
+// the tables open once you can play the whole chart: Story chapters 1 and 2.
+// Anyone who already has a player keeps their seat.
+const GATE_STAGES = 10;
 function playUnlocked() {
-  return storyComplete() && TEACHING_LESSONS.every(id => state.stats.lessons[id]);
-}
-
-function progress() {
-  return {
-    story: Object.keys(state.stats.story).filter(id => state.stats.story[id] >= 1).length,
-    lessons: TEACHING_LESSONS.filter(id => state.stats.lessons[id]).length,
-  };
+  return chartPassed() || Object.keys(state.profiles).length > 0;
 }
 
 // menu tiles say where you are, and that Play is locked before you tap it
 function renderMenuNotes() {
-  const { story, lessons } = progress();
+  const { done, total } = storyProgress();
   document.getElementById('menu-story-note').textContent =
-    story ? `${story} of 13 stages complete` : 'From first hand to card counter';
+    done ? `${done} of ${total} stages passed` : 'Join the crew at Lantern Night';
   document.getElementById('menu-play-note').textContent = playUnlocked()
     ? 'Your players · persistent bankrolls'
-    : `🔒 Unlocks after Story ${story}/13 and Lessons ${lessons}/${TEACHING_LESSONS.length}`;
+    : `🔒 Pass Story chapters 1 and 2 (${Math.min(done, GATE_STAGES)} of ${GATE_STAGES} stages)`;
 }
 
 function renderGate() {
-  const { story: storyDone, lessons: lessonsDone } = progress();
+  const done = Math.min(storyProgress().done, GATE_STAGES);
   const bar = (label, done, total) => el('div', { style: 'margin:8px 0' },
     el('div', { style: 'display:flex;justify-content:space-between;font-size:0.9em' },
       el('span', {}, label), el('span', {}, `${done}/${total}`)),
     el('div', { class: 'run-progress-bar' }, el('div', { style: `width:${Math.round(100 * done / total)}%` })));
   document.getElementById('gate-progress').replaceChildren(
-    bar('📖 Story Mode stages', storyDone, 13),
-    bar('🎓 Lessons', lessonsDone, TEACHING_LESSONS.length),
+    bar('📖 Story chapters 1 and 2', done, GATE_STAGES),
   );
 }
 
@@ -83,6 +76,7 @@ function show(screen) {
   if (screen === 'menu') renderMenuNotes();
   if (screen === 'story') enterStory();
   if (screen === 'lab') enterLab();
+  if (screen === 'drill') enterDrill();
   if (screen === 'runs') enterRuns();
   if (screen === 'lessons') enterLessons();
   if (screen === 'stats') renderStats();
@@ -107,7 +101,8 @@ function loadSettingsForm() {
   $('set-theme').value = s.theme;
   $('set-feedback').checked = s.feedback;
   $('set-count').checked = s.showCount;
-  $('set-hints').checked = s.coachHints;
+  $('set-coach').value = s.coachMode;
+  $('set-others').value = String(s.others);
   $('set-quiz').checked = s.shuffleQuiz;
   $('set-sound').checked = s.sound;
 }
@@ -117,7 +112,8 @@ document.getElementById('set-save').addEventListener('click', () => {
     theme: $('set-theme').value,
     feedback: $('set-feedback').checked,
     showCount: $('set-count').checked,
-    coachHints: $('set-hints').checked,
+    coachMode: $('set-coach').value,
+    others: Number($('set-others').value),
     shuffleQuiz: $('set-quiz').checked,
     sound: $('set-sound').checked,
   });
@@ -188,7 +184,7 @@ function strategySection(strategy) {
                 el('td', {}, Math.round(100 * v.right / v.seen) + '%'),
               )),
             )
-          : el('p', { style: 'color:var(--muted);margin:8px 0' }, 'No persistent mistakes — keep drilling.'),
+          : el('p', { style: 'color:var(--muted);margin:8px 0' }, 'No repeat mistakes so far.'),
       ),
     ),
   ];
@@ -196,11 +192,16 @@ function strategySection(strategy) {
 
 function renderStats() {
   const s = state.stats;
-  const acc = s.drills.length
-    ? Math.round(100 * s.drills.reduce((n, d) => n + d.correct, 0) / Math.max(s.drills.reduce((n, d) => n + d.checks, 0), 1))
-    : 0;
-  const bestStreak = s.drills.reduce((m, d) => Math.max(m, d.bestStreak), 0);
-  const roi = s.play.wagered ? (100 * s.play.net / s.play.wagered).toFixed(2) : '0.00';
+  const counts = s.drills.filter(d => d.kind === 'count' || (!d.kind && /^(running|true)$/.test(d.mode)));
+  const checks = counts.reduce((n, d) => n + d.checks, 0);
+  const acc = checks ? Math.round(100 * counts.reduce((n, d) => n + d.correct, 0) / checks) : 0;
+  const clean = counts.filter(d => d.kind === 'count' && d.correct === d.checks && d.cards >= 45).map(d => Math.round(d.seconds * 52 / d.cards));
+  const table = s.play.countGrades;
+  const near = table.filter(g => Math.abs(g.guess - g.actual) <= 1).length;
+  // table totals come from the players themselves
+  const sum = k => Object.values(state.profiles).reduce((n, p) => n + (p[k] || 0), 0);
+  const play = { rounds: sum('rounds'), hands: sum('hands'), wagered: sum('wagered'), net: sum('net') };
+  const roi = play.wagered ? (100 * play.net / play.wagered).toFixed(2) : '0.00';
   const lessonsDone = Object.keys(s.lessons).length;
   const drillRows = s.drills.slice(0, 10).map(d => el('tr', {},
     el('td', {}, new Date(d.when).toLocaleDateString()),
@@ -243,22 +244,22 @@ function renderStats() {
     el('div', { class: 'stats-tables' },
       el('div', {},
         el('div', { class: 'panel-title' }, 'Counting'),
-        el('div', { class: `big-stat ${s.drills.length ? (acc >= 90 ? 'good' : acc >= 70 ? '' : 'bad') : ''}` }, s.drills.length ? acc + '%' : '—'),
-        el('p', { style: 'color:var(--muted);margin:4px 0 14px' }, 'overall checkpoint accuracy'),
+        el('div', { class: `big-stat ${checks ? (acc >= 90 ? 'good' : acc >= 70 ? '' : 'bad') : ''}` }, checks ? acc + '%' : '—'),
+        el('p', { style: 'color:var(--muted);margin:4px 0 14px' }, 'counts right in drills'),
         el('table', { class: 'stats' },
-          el('tr', {}, el('td', {}, 'Drill sessions'), el('td', {}, String(s.drills.length))),
-          el('tr', {}, el('td', {}, 'Best streak'), el('td', {}, String(bestStreak))),
+          el('tr', {}, el('td', {}, 'Count drills'), el('td', {}, String(counts.length))),
+          el('tr', {}, el('td', {}, 'Best clean deck'), el('td', {}, clean.length ? `${Math.min(...clean)} s` : '—')),
           el('tr', {}, el('td', {}, 'Lessons completed'), el('td', {}, String(lessonsDone))),
         ),
       ),
       el('div', {},
         el('div', { class: 'panel-title' }, 'Table play (all time)'),
-        el('div', { class: `big-stat ${s.play.net > 0 ? 'good' : s.play.net < 0 ? 'bad' : ''}` }, fmtMoney(s.play.net)),
-        el('p', { style: 'color:var(--muted);margin:4px 0 14px' }, `net on ${fmtMoney(s.play.wagered)} wagered (${roi}% return)`),
+        el('div', { class: `big-stat ${play.net > 0 ? 'good' : play.net < 0 ? 'bad' : ''}` }, fmtMoney(play.net)),
+        el('p', { style: 'color:var(--muted);margin:4px 0 14px' }, `net on ${fmtMoney(play.wagered)} wagered (${roi}% return)`),
         el('table', { class: 'stats' },
-          el('tr', {}, el('td', {}, 'Rounds played'), el('td', {}, String(s.play.rounds))),
-          el('tr', {}, el('td', {}, 'Hands resolved'), el('td', {}, String(s.play.hands))),
-          el('tr', {}, el('td', {}, 'Shuffle quizzes'), el('td', {}, String(s.play.countGrades.length))),
+          el('tr', {}, el('td', {}, 'Rounds played'), el('td', {}, String(play.rounds))),
+          el('tr', {}, el('td', {}, 'Hands resolved'), el('td', {}, String(play.hands))),
+          el('tr', {}, el('td', {}, 'Table count checks'), el('td', {}, table.length ? `${near} of ${table.length} within 1` : '—')),
         ),
       ),
     ),
@@ -272,12 +273,12 @@ function renderStats() {
         ...profRows,
       )),
     ] : []),
-    el('div', { class: 'panel-title', style: 'margin-top:18px' }, 'Recent drills'),
+    el('div', { class: 'panel-title', style: 'margin-top:18px' }, 'Recent practice'),
     el('div', { class: 'table-scroll' }, el('table', { class: 'stats' },
       el('tr', {}, el('th', {}, 'Date'), el('th', {}, 'Mode'), el('th', {}, 'Cards'), el('th', {}, 'Correct'), el('th', {}, 'Streak')),
       ...drillRows,
     )),
-    s.drills.length === 0 ? el('p', { style: 'color:var(--muted)' }, 'No drills yet — run one from the Count Drill screen.') : null,
+    s.drills.length === 0 ? el('p', { style: 'color:var(--muted)' }, 'Nothing yet. Try a Story stage or a Count Drill.') : '',
   );
 }
 

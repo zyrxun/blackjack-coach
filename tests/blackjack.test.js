@@ -183,3 +183,39 @@ test('history records net per round', () => {
   assert.equal(t.history[0].net, 15);
   assert.equal(typeof t.history[0].tc, 'number');
 });
+
+test('a player blackjack settles like any round: result shown, hole card counted', () => {
+  const t = new Table();
+  script(t, [C('A'), C('9'), C('K'), C('5')]);
+  t.startRound(10);
+  assert.deepEqual(t.round.results, [{ outcome: 'bj', net: 15 }]);
+  assert.equal(t.round.dealer[1].faceUp, true);
+  assert.equal(t.round.dealer.length, 2); // nobody left to play against
+  assert.equal(t.runningCount, -1);       // A -1, K -1, 9 0, hole 5 +1
+});
+
+test('insurance is part of the round result', () => {
+  const t = new Table();
+  script(t, [C('9'), C('A'), C('5'), C('K')]);
+  t.startRound(10);
+  t.resolveInsurance(true);
+  assert.equal(t.round.insuranceNet, 10);
+  assert.equal(t.history[0].net, 0);
+});
+
+test('other players: every card on the table is counted, and money always adds up', () => {
+  const t = new Table({ others: 2 });
+  for (let i = 0; i < 3000; i++) {
+    t.bankroll = 1000;
+    t.shuffleIfDue();
+    const before = t.runningCount, left = t.shoe.cardsRemaining;
+    const r = t.startRound(10);
+    if (r.phase === 'insurance') t.resolveInsurance(i % 2 === 0);
+    while (r.phase === 'player') { const a = t.availableActions(r.active); t.playerAction(a[i % a.length]); }
+    const cards = [...r.hands.flatMap(h => h.cards), ...r.dealer.map(d => d.card), ...r.others.flatMap(o => o.cards)];
+    assert.equal(cards.length, left - t.shoe.cardsRemaining);
+    assert.equal(t.runningCount - before, cards.reduce((n, c) => n + HILO_TAGS[c.rank], 0));
+    assert.equal(t.bankroll - 1000, r.results.reduce((n, x) => n + x.net, 0) + r.insuranceNet);
+    assert.ok(r.others.every(o => o.result));
+  }
+});

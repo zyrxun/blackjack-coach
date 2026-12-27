@@ -1,9 +1,10 @@
-// lessons.js — six interactive lessons from zero to Illustrious 18
-import { RANKS } from '../engine/hand.js';
+// lessons.js — interactive lessons from the first card to a real casino table
 import { HILO_TAGS } from '../engine/count.js';
-import { I18 } from '../engine/strategy.js';
-import { SUIT_GLYPH, el } from './cards.js';
-import { load, save } from './store.js';
+import { I18, FAB4 } from '../engine/strategy.js';
+import { makeCountSequence, makeTrueCount, trueCountAnswer, makeTray } from '../engine/curriculum.js';
+import { EDGE_TABLE, FLAT_EDGE } from '../engine/edge-table.js';
+import { cardNode, el, trayNode, signed } from './cards.js';
+import { save } from './store.js';
 
 let state = null;
 let gotoFn = null;
@@ -24,7 +25,7 @@ function renderList() {
   view.classList.add('hidden');
   list.classList.remove('hidden');
   list.replaceChildren(...LESSONS.map((L, i) => {
-    const label = i === 0 ? 'Lesson 0 · start here' : `Lesson ${i + 1}`;
+    const label = i === 0 ? 'Lesson 1 · start here' : `Lesson ${i + 1}`;
     return el('button', { class: `lesson-card ${state.stats.lessons[L.id] ? 'done' : ''}`, onclick: () => openLesson(i) },
       el('span', { class: 'num' }, `${label}${state.stats.lessons[L.id] ? ' · done ✓' : ''}`),
       el('h3', {}, L.title),
@@ -40,11 +41,10 @@ function openLesson(i) {
   list.classList.add('hidden');
   view.classList.remove('hidden');
   view.replaceChildren(el('button', { class: 'btn small back-btn', onclick: renderList }, '‹ All lessons'), el('div', { class: 'panel' },
-    el('div', { class: 'panel-title' }, i === 0 ? 'Lesson 0 — start here' : `Lesson ${i + 1} of ${LESSONS.length}`),
+    el('div', { class: 'panel-title' }, `Lesson ${i + 1} of ${LESSONS.length}`),
     el('div', { class: 'lesson-body' },
       el('h2', {}, L.title),
       ...L.render(),
-      L.widget ? L.widget() : null,
       quiz(L.quiz, () => {
         state.stats.lessons[L.id] = true;
         save(state);
@@ -54,30 +54,75 @@ function openLesson(i) {
       i > 0 ? el('button', { class: 'btn', onclick: () => openLesson(i - 1) }, '← Previous') : el('span'),
       i < LESSONS.length - 1
         ? el('button', { class: 'btn primary', onclick: () => openLesson(i + 1) }, 'Next lesson →')
-        : el('button', { class: 'btn primary', onclick: () => gotoFn('runs') }, 'Go play →'),
+        : el('button', { class: 'btn primary', onclick: () => gotoFn('story') }, 'Train with the crew →'),
     ),
   ));
   window.scrollTo(0, 0);
 }
 
+// answer until every question is right; a miss explains itself and lets you retry
 function quiz(questions, onPass) {
-  let correct = 0;
-  const wrap = el('div', { class: 'quiz' });
+  let left = questions.length;
+  const done = el('p', { class: 'quiz-done hidden', role: 'status' }, '✓ Lesson complete.');
+  const wrap = el('div', { class: 'quiz' }, el('div', { class: 'panel-title' }, 'Check yourself'));
   questions.forEach((q, qi) => {
     const opts = el('div', { class: 'quiz-opts' });
-    wrap.append(el('div', { class: 'quiz-q' }, `${qi + 1}. ${q.q}`), opts);
-    q.opts.forEach(o => {
+    const note = el('p', { class: 'quiz-note', 'aria-live': 'polite' });
+    wrap.append(el('div', { class: 'quiz-q' }, `${qi + 1}. ${q.q}`), opts, note);
+    const shuffled = q.opts.map(o => [Math.random(), o]).sort((x, y) => x[0] - y[0]).map(x => x[1]);
+    shuffled.forEach(o => {
       const b = el('button', { onclick: () => {
         if (opts.dataset.done) return;
+        if (o !== q.answer) {
+          b.classList.add('wrong');
+          b.disabled = true;
+          note.textContent = `Not that one. ${q.hint || 'Try again.'}`;
+          return;
+        }
         opts.dataset.done = '1';
-        if (o === q.answer) { b.classList.add('correct'); correct++; }
-        else { b.classList.add('wrong'); [...opts.children].find(x => x.textContent === q.answer)?.classList.add('correct'); }
-        if (correct === questions.length && onPass) onPass();
+        b.classList.add('correct');
+        note.textContent = q.why;
+        if (--left === 0) { done.classList.remove('hidden'); onPass(); }
       } }, o);
       opts.append(b);
     });
   });
+  wrap.append(done);
   return wrap;
+}
+
+// a small "answer, see why, next one" exercise that never runs out of questions
+function practice(makeQuestion) {
+  let right = 0, asked = 0;
+  const box = el('div', { class: 'practice' });
+  const next = () => {
+    const q = makeQuestion();
+    const note = el('p', { class: 'quiz-note', 'aria-live': 'polite' });
+    const input = el('input', { type: 'number', step: q.step || 1, 'aria-label': 'Your answer', placeholder: '?' });
+    const btn = el('button', { class: 'btn primary', type: 'submit' }, 'Check');
+    let checked = false;
+    const form = el('form', { class: 'practice-row' }, input, btn);
+    form.addEventListener('submit', e => {
+      e.preventDefault();
+      if (checked) { next(); box.querySelector('input').focus({ preventScroll: true }); return; }
+      const v = parseFloat(input.value);
+      if (Number.isNaN(v)) return;
+      checked = true;
+      asked++;
+      const ok = q.ok ? q.ok(v) : v === q.answer;
+      if (ok) right++;
+      note.textContent = `${ok ? '✓ Right.' : '✗ Not quite.'} ${q.why}`;
+      note.className = `quiz-note ${ok ? 'ok' : 'no'}`;
+      score.textContent = `${right} of ${asked} right`;
+      input.disabled = true;
+      btn.textContent = 'Another';
+    });
+    const score = el('span', { class: 'practice-score' }, asked ? `${right} of ${asked} right` : '');
+    form.append(score);
+    box.replaceChildren(...[].concat(q.show || []), el('p', { class: 'practice-q' }, q.q), form, note);
+  };
+  next();
+  return box;
 }
 
 // ---------- lesson content ----------
@@ -205,19 +250,19 @@ const TOUR = {
   title: 'Take a seat: tour of the table',
   blurb: 'What everything is called — shoe, discard tray, betting circle — and how a round flows.',
   render: () => [
-    el('p', {}, 'New to blackjack? Start here. This is the whole table — tap any numbered part (or the matching line below) to see it highlighted.'),
+    el('p', {}, 'This is the whole table. Tap a numbered part, or its line below, to match them up.'),
     tableDiagram(),
     (() => {
       const items = [
         ['1', 'Shoe', 'The box holding every shuffled deck (here: 6 decks = 312 cards). All cards are dealt out of the shoe.'],
-        ['2', 'Discard tray', 'Where cards go after each round. The fuller it is, the fewer decks remain — this is exactly how "decks remaining" is estimated, and it is what makes the true count possible.'],
-        ['3', 'Dealer', 'Runs the game with fixed printed rules: draw until 17, then stop. The dealer has no choices — that is why the game can be beaten.'],
-        ['4', 'Hole card', "The dealer's face-down card, revealed when the round ends. You cannot see it, so it is not counted until revealed."],
-        ['5', 'Insurance line', 'A side-bet spot, only used when the dealer shows an ace. You are betting the dealer has blackjack. Normally bad — counters know when it turns good.'],
+        ['2', 'Discard tray', 'Where cards go after each round. The fuller it is, the fewer decks are left. Counters read it every hand.'],
+        ['3', 'Dealer', 'Follows fixed rules: draw until 17, then stop. The dealer never gets to choose, so you always know what she will do.'],
+        ['4', 'Hole card', "The dealer's face-down card, revealed when the round ends. You cannot see it, so do not count it until it turns over."],
+        ['5', 'Insurance line', 'A side-bet spot, only used when the dealer shows an ace. You are betting the dealer has blackjack. Normally a bad bet. The count tells you when it is a good one.'],
         ['6', 'Your hand', 'Two cards, both face up. You act on them: Hit, Stand, Double, Split or Surrender.'],
         ['7', 'Betting circle', 'Your chips go in the circle before the cards are dealt. No chips = no cards.'],
         ['8', 'Chip rack', 'Your money, in chips. Each color is a different value.'],
-        ['9', 'Rules on the felt', '"Blackjack pays 3 to 2" and the dealer rules are printed right on the table. Read them before you sit — they change your odds.'],
+        ['9', 'Rules on the felt', 'Read them before you sit. "Blackjack pays 3 to 2" is what you want. If it says 6 to 5, walk away: that rule alone costs more than counting can win back.'],
       ];
       const list = el('div', { class: 'hs-list' });
       for (const [n, term, plain] of items) {
@@ -235,180 +280,215 @@ const TOUR = {
       el('li', {}, el('b', {}, 'Deal — '), 'you get two face-up cards. The dealer gets one face-up card and one face-down "hole card".'),
       el('li', {}, el('b', {}, 'Your turn — '), 'Hit (take a card), Stand (stop), Double (double the bet for one card), Split (a pair becomes two hands), or Surrender (quit for half your bet).'),
       el('li', {}, el('b', {}, 'Dealer plays — '), 'the hole card flips over and the dealer draws until reaching 17 or more. No strategy — the rules force every move.'),
-      el('li', {}, el('b', {}, 'Payout — '), 'closest to 21 without going over wins. An ace + ten on your first two cards is a blackjack and pays 3 to 2. A tie is a "push" and your bet comes back.'),
+      el('li', {}, el('b', {}, 'Payout — '), 'the higher total wins, as long as it is not over 21. An ace + ten on your first two cards is a blackjack and pays 3 to 2. A tie is a "push" and your bet comes back.'),
       el('li', {}, el('b', {}, 'Repeat — '), 'used cards go to the discard tray. Your count keeps running until the dealer shuffles.')),
   ],
-  widget: null,
   quiz: [
-    { q: 'How do you estimate how many decks are left in the shoe?', answer: 'By how full the discard tray is', opts: ['By how full the discard tray is', 'The dealer announces it every hand', 'Count the players at the table', 'You cannot estimate it'] },
-    { q: 'When does the hole card count in your running count?', answer: 'Only when it is revealed', opts: ['As soon as it is dealt', 'Only when it is revealed', 'Never at all', 'Only if it is an ace'] },
-    { q: 'The betting circle is where you…', answer: 'Place chips before the cards are dealt', opts: ['Place chips before the cards are dealt', 'Store winnings', 'Signal the dealer', 'Keep your drink'] },
+    { q: 'How can you tell how many decks are left?', answer: 'Look at how full the discard tray is', opts: ['Look at how full the discard tray is', 'The dealer says so each hand', 'Count the players', 'You cannot tell'], why: 'Whatever is in the tray is no longer in the shoe.', hint: 'Think about where used cards go.' },
+    { q: 'When do you count the hole card?', answer: 'When it is turned over', opts: ['When it is dealt', 'When it is turned over', 'Never', 'Only if it is an ace'], why: 'You count what you see, when you see it.', hint: 'It is face down at first.' },
+    { q: 'The felt says "Blackjack pays 6 to 5". What do you do?', answer: 'Find another table', opts: ['Find another table', 'Sit down, 6 is more than 3', 'Bet bigger to make up for it', 'It makes no difference'], why: 'On a $10 bet, 3 to 2 pays $15 and 6 to 5 pays $12. That adds about 1.4% to the house edge.', hint: 'Work out what a $10 blackjack pays each way.' },
   ],
 };
 
+const p = (...kids) => el('p', {}, ...kids);
+const b = text => el('b', {}, text);
+const li = (...kids) => el('li', {}, ...kids);
+const edgeAt = tc => EDGE_TABLE.find(r => r.tc === tc).edge;
+const pct = x => `${x >= 0 ? '+' : '−'}${Math.abs(100 * x).toFixed(1)}%`;
+
+// slide the true count and watch who has the edge
+function edgeSlider() {
+  const out = el('div', { class: 'edge-out', 'aria-live': 'polite' });
+  const bar = el('div', { class: 'edge-bar' }, el('div', {}));
+  const input = el('input', { type: 'range', min: -5, max: 6, step: 1, value: 0, 'aria-label': 'True count' });
+  const draw = () => {
+    const tc = Number(input.value), row = EDGE_TABLE.find(r => r.tc === tc), e = row.edge;
+    out.replaceChildren(b(`True count ${signed(tc)}: ${pct(e)}`),
+      ` ${Math.abs(e) < 0.002 ? 'Close to even.' : e > 0 ? 'The edge is yours.' : 'The edge is the house’s.'} Comes up about ${(100 * row.share).toFixed(row.share < 0.02 ? 1 : 0)} hands in 100.`);
+    const w = Math.min(50, Math.abs(e) * 100 * 14);
+    bar.firstChild.style.cssText = `width:${w}%;${e >= 0 ? 'left:50%' : `left:${50 - w}%`};background:var(--${e >= 0 ? 'good' : 'bad'})`;
+  };
+  input.addEventListener('input', draw);
+  draw();
+  return el('div', { class: 'practice' }, el('p', { class: 'practice-q' }, 'Slide the count:'), input, bar, out);
+}
+
+// name the value of each card against the clock
+function tagSprint() {
+  const box = el('div', { class: 'practice' });
+  const start = () => {
+    const { cards } = makeCountSequence(Math.random, 20);
+    let i = 0, wrong = 0;
+    const t0 = Date.now();
+    const slot = el('div', { class: 'cards-row center' });
+    const note = el('p', { class: 'quiz-note', 'aria-live': 'polite' });
+    const buttons = el('div', { class: 'quiz-choices' }, ...[1, 0, -1].map(v => el('button', { class: 'btn action', onclick: () => {
+      const c = cards[i], tag = HILO_TAGS[c.rank];
+      if (v !== tag) { wrong++; note.textContent = `${c.rank} is ${signed(tag)}.`; note.className = 'quiz-note no'; return; }
+      note.textContent = '';
+      if (++i < cards.length) { show(); return; }
+      const s = ((Date.now() - t0) / 1000).toFixed(1);
+      box.replaceChildren(el('p', { class: 'practice-q' }, `20 cards in ${s} seconds, ${wrong ? `${wrong} slip${wrong > 1 ? 's' : ''}` : 'no slips'}.`),
+        p(wrong ? 'Go again until there are none.' : s > 20 ? 'Clean. Now get it under 20 seconds.' : 'You know them. On to the running count.'),
+        el('button', { class: 'btn primary', onclick: start }, 'Go again'));
+    } }, signed(v))));
+    const show = () => slot.replaceChildren(cardNode(cards[i]));
+    show();
+    box.replaceChildren(el('p', { class: 'practice-q' }, 'Plus one, zero or minus one?'), slot, buttons, note);
+  };
+  box.append(el('p', { class: 'practice-q' }, '20 cards against the clock'), el('button', { class: 'btn primary', onclick: start }, 'Start'));
+  return box;
+}
+
+const PLAY_WORD = { S: 'stand', D: 'double', P: 'split', R: 'surrender', take: 'take it' };
+function indexTable(rows, below = false) {
+  return el('table', { class: 'stats' },
+    el('tr', {}, el('th', {}, 'Your hand'), el('th', {}, 'Do this'), el('th', {}, 'When the true count is')),
+    ...rows.map(d => el('tr', {}, el('td', {}, d.name),
+      el('td', {}, below ? 'hit' : PLAY_WORD[d.a]), el('td', {}, below ? `below ${signed(d.i)}` : `${signed(d.i)} or higher`))));
+}
+
 const LESSONS = [TOUR,
   {
-    id: 'why', title: 'Why counting works', blurb: 'The simple idea behind every counting system',
+    id: 'why', title: 'Why counting works', blurb: 'The cards that are gone change what is left.',
     render: () => [
-      el('p', {}, 'Blackjack has a memory. Unlike roulette, each dealt card ', el('b', {}, 'changes the odds of every future hand'), ' because the shoe is finite — dealt cards are gone.'),
-      el('p', {}, 'Big cards (10s and aces) are good for you: they make blackjacks (paid 3:2!), power your doubles and splits, and make the dealer — who must hit until 17 — bust more often. Small cards (2–6) do the opposite: they prop up the dealer\'s stiff hands.'),
-      el('p', {}, 'So if you could track how many big vs small cards have left the shoe, you would know when the remaining shoe favors ', el('b', {}, 'you'), '. That is all card counting is: keeping one running number that tells you when to bet more.'),
-      el('div', { class: 'example' }, 'When the count is high → the shoe is rich in 10s and aces → your edge turns positive → bet more. When it is low → bet the table minimum.'),
-      el('p', {}, 'Counting does not predict the next card. It measures the composition of everything left, and over hundreds of hands that measurement is worth roughly 0.5–1.5% in your favor — enough to beat the house.'),
+      p('A roulette wheel has no memory. A shoe does. Once a card is dealt it is gone until the shuffle, so what has been dealt tells you about what is left.'),
+      p(b('Tens and aces left in the shoe help you. '), 'They make blackjacks, which pay you 3 to 2 but only cost you 1 to 1 when the dealer gets one. They land on your doubles. And they bust the dealer, who has to draw on 12 to 16 when you can choose to stand.'),
+      p(b('Small cards left in the shoe help the dealer. '), 'A dealer stuck on 15 or 16 needs exactly those cards.'),
+      p('So you do not need to remember any cards. You only need to know whether more small cards or more big cards have gone. When the small ones have gone, the shoe is rich and you bet more. When it is poor, you bet the minimum.'),
+      p(`Here is what that is worth in this game. Without counting, perfect play loses about ${(-100 * FLAT_EDGE).toFixed(2)}% of each bet:`),
+      edgeSlider(),
+      p('Two things to notice. The edge is small even when it is yours, so you will still lose close to half your hands. And good counts are rare, so most of the job is waiting.'),
     ],
-    widget: null,
     quiz: [
-      { q: 'Why does the count rise and fall?', answer: 'Dealt cards permanently change the shoe composition', opts: ['The dealer shuffles differently', 'Dealt cards permanently change the shoe composition', 'Luck swings back and forth', 'Casinos remove cards mid-shoe'] },
-      { q: 'Which favors the player most in a rich shoe?', answer: 'More blackjacks paid 3:2 and dealer busts', opts: ['Smaller table minimums', 'More blackjacks paid 3:2 and dealer busts', 'Slower dealers', 'Fewer players at the table'] },
+      { q: 'Lots of small cards have just been dealt. What does that mean?', answer: 'The shoe is now better for you', opts: ['The shoe is now better for you', 'The shoe is now better for the dealer', 'Small cards are due again', 'Nothing, each hand is separate'], why: 'Small cards gone means more tens and aces left.', hint: 'Think about what is left, not what was dealt.' },
+      { q: 'Why do tens left in the shoe hurt the dealer more than you?', answer: 'She must draw on 12 to 16, you can stand', opts: ['She must draw on 12 to 16, you can stand', 'Dealers get paid less for tens', 'You see your cards first', 'They do not, it is even'], why: 'Same cards, different rules. You have a choice and she does not.', hint: 'Who gets to choose?' },
+      { q: 'The count is high. What will the next card be?', answer: 'Nobody knows', opts: ['Nobody knows', 'A ten', 'An ace', 'A small card'], why: 'Counting shifts the odds a little over many hands. It never predicts one card.', hint: 'The edge at a high count is still only a few percent.' },
     ],
   },
   {
-    id: 'values', title: 'Hi-Lo card values', blurb: 'Every card maps to +1, 0, or −1',
+    id: 'values', title: 'What each card is worth', blurb: 'Plus one, zero, minus one. Learn it until it is automatic.',
     render: () => [
-      el('p', {}, 'Hi-Lo is the most used system ever. Every card gets a tag:'),
-      el('div', { class: 'example' },
-        el('b', {}, '+1'), ' — low cards 2, 3, 4, 5, 6 (they leave → good for you)',
-        el('br'), el('b', {}, '0'), ' — neutral cards 7, 8, 9',
-        el('br'), el('b', {}, '−1'), ' — high cards 10, J, Q, K, A (they leave → bad for you)'),
-      el('p', {}, 'Tap the cards below to quiz yourself. Low cards add up, high cards subtract. The balance is zero over a full deck — that is why it is called a ', el('i', {}, 'balanced'), ' system.'),
+      p('The system is called Hi-Lo. Every card you see is one of three things:'),
+      el('div', { class: 'example' }, b('+1'), '  2, 3, 4, 5, 6. A bad card has left the shoe.', el('br'),
+        b('0'), '  7, 8, 9. Ignore these.', el('br'), b('−1'), '  10, J, Q, K, A. A good card has left the shoe.'),
+      p('A deck has 20 low cards and 20 high cards, so a full deck always adds up to 0. That is handy: count down a whole deck, and if you do not end on 0, you slipped somewhere.'),
+      p('The signs feel backwards at first, because the bad cards score plus. You are scoring what is left behind, not the card itself.'),
+      tagSprint(),
     ],
-    widget: () => {
-      const grid = el('div', { class: 'tag-grid' });
-      RANKS.filter(r => r !== '10').concat(['10']).forEach(r => {
-        const tag = HILO_TAGS[r];
-        const card = el('div', { class: 'tag-card' },
-          el('span', {}, r === '10' ? '10' : r),
-          el('div', { class: `t hidden ${tag > 0 ? 'pos' : tag < 0 ? 'neg' : 'zero'}` }, (tag > 0 ? '+' : '') + tag));
-        card.addEventListener('click', () => card.querySelector('.t').classList.toggle('hidden'));
-        grid.append(card);
-      });
-      return el('div', {}, el('p', {}, 'Tap to reveal:'), grid);
-    },
     quiz: [
-      { q: 'What is the tag of a 5?', answer: '+1', opts: ['+1', '0', '−1', '+2'] },
-      { q: 'What is the tag of a King?', answer: '−1', opts: ['+1', '0', '−1', '−2'] },
-      { q: 'Sum the tags of a full 52-card deck:', answer: '0', opts: ['+4', '0', '−4', '52'] },
+      { q: 'What is a 6 worth?', answer: '+1', opts: ['+1', '0', '−1'], why: '2 to 6 are all +1.', hint: 'Low cards are the ones you want gone.' },
+      { q: 'What is an ace worth?', answer: '−1', opts: ['+1', '0', '−1'], why: 'Aces count with the tens. Losing one costs you blackjacks.', hint: 'Do you want aces to leave the shoe?' },
+      { q: 'You count a full deck and finish on +2. What happened?', answer: 'You made a mistake', opts: ['You made a mistake', 'It was a good deck', 'The deck was shuffled badly', 'You are ahead'], why: 'A full deck always comes to 0.', hint: 'How many high and low cards are in a deck?' },
     ],
   },
   {
-    id: 'running', title: 'The running count', blurb: 'Add every card as it lands on the table',
+    id: 'running', title: 'The running count', blurb: 'One number, kept in your head from shuffle to shuffle.',
     render: () => [
-      el('p', {}, 'The ', el('b', {}, 'running count (RC)'), ' is just the running total of tags for every card you can see — player cards, dealer up-card, other players\' cards. Start at 0 after a shuffle and never stop.'),
-      el('div', { class: 'example' }, 'Cards dealt: 4, K, 6, 2, 10', el('br'),
-        'Count: +1 −1 +1 +1 −1 = ', el('b', {}, '+1')),
-      el('p', {}, 'Count cards the moment they are exposed. The dealer\'s hole card counts only when it is revealed. If you lose the count, stop playing and wait for the shuffle — playing without a count is just gambling.'),
+      p('Start at 0 after a shuffle. Add the value of every card you see: yours, the dealer’s, and everyone else’s. Keep the same number going from hand to hand until the next shuffle.'),
+      p(b('Do not count cards one by one. '), 'Look for a high and a low together, call them nothing, and only add what is left:'),
+      el('div', { class: 'example' }, 'K 5 is 0. 3 6 is +2. Q 8 is −1.', el('br'), 'K 5 3 6 Q 8 together: ', b('+1'), '.'),
+      p(b('Pick a moment. '), 'Cards arrive fast during the deal. Many counters wait until everyone has two cards, count those in pairs, then add each hit card as it lands and the dealer’s cards at the end.'),
+      p(b('Say “minus” as one short sound '), 'like “M four”, so +4 and −4 never get mixed up.'),
+      p('If you lose the count, do not guess. Bet the minimum until the shuffle and start again.'),
+      practice(() => {
+        const { cards, expected } = makeCountSequence(Math.random, 8);
+        return { q: 'What do these add up to? Cancel the pairs first.', answer: expected,
+          show: el('div', { class: 'cards-row center mini' }, ...cards.map(c => cardNode(c, { small: true }))),
+          why: `${cards.filter(c => HILO_TAGS[c.rank] > 0).length} low, ${cards.filter(c => HILO_TAGS[c.rank] < 0).length} high: ${signed(expected)}.` };
+      }),
     ],
-    widget: () => {
-      const seq = ['3', 'Q', '5', '7', '9'];
-      let shown = 0; let rc = 0;
-      const row = el('div', { class: 'cards-row center', style: 'min-height:104px' });
-      const label = el('p', {}, 'Deal the five cards, keep the count in your head:');
-      const btn = el('button', { class: 'btn primary' }, 'Deal next');
-      const check = el('div', {});
-      const suits = ['S', 'H', 'D', 'C'];
-      btn.addEventListener('click', () => {
-        if (shown < seq.length) {
-          const r = seq[shown];
-          rc += HILO_TAGS[r];
-          row.append(el('div', { class: 'card small black up', style: 'width:62px;height:88px;border-radius:7px;position:relative;color:#222;display:flex;align-items:center;justify-content:center;font-weight:800;' },
-            `${r}${SUIT_GLYPH[suits[shown % 4]]}`));
-          shown++;
-          if (shown === seq.length) {
-            btn.textContent = 'Check my count';
-          }
-        } else {
-          const input = check.querySelector('input');
-          const ok = parseInt(input.value, 10) === rc;
-          check.querySelector('.verdict').textContent = ok ? '✓ Correct!' : `✗ It was ${rc > 0 ? '+' : ''}${rc}. ${input.value}`;
-          check.querySelector('.verdict').className = 'verdict ' + (ok ? 'ok' : 'no');
-        }
-      });
-      check.append(el('input', { type: 'number', placeholder: 'your RC', style: 'width:110px' }),
-        el('div', { class: 'verdict' }));
-      return el('div', {}, label, row, el('div', { style: 'display:flex;gap:12px;align-items:center;margin-top:10px' }, btn, check));
-    },
     quiz: [
-      { q: 'The hole card counts when…', answer: 'It is revealed', opts: ['It is dealt', 'It is revealed', 'Only on blackjacks', 'Never'] },
-      { q: 'You lost the count mid-shoe. Best move?', answer: 'Sit out until the shuffle', opts: ['Guess and keep playing', 'Bet the minimum anyway', 'Sit out until the shuffle', 'Recount other players\' chips'] },
+      { q: 'You see K, 5, 9, Q, 2. The count changes by…', answer: '0', opts: ['0', '+1', '−1', '+2'], why: 'K and 5 cancel, Q and 2 cancel, 9 is nothing.', hint: 'Cancel a high with a low.' },
+      { q: 'A new hand starts and nobody has shuffled. Your count…', answer: 'Carries on from where it was', opts: ['Carries on from where it was', 'Goes back to 0', 'Gets halved', 'Only counts your own cards'], why: 'It only resets at the shuffle, because that is when the cards go back.', hint: 'When do the used cards return to the shoe?' },
+      { q: 'You lost the count halfway through the shoe. Best move?', answer: 'Bet the minimum until the shuffle', opts: ['Bet the minimum until the shuffle', 'Guess and carry on', 'Restart from 0 now', 'Bet big to make up for it'], why: 'A wrong count is worse than none, because you would bet on it.', hint: 'Which choice cannot cost you much?' },
     ],
   },
   {
-    id: 'true', title: 'The true count', blurb: 'Running count ÷ decks remaining',
+    id: 'true', title: 'The true count', blurb: 'What the running count means with this many decks left.',
     render: () => [
-      el('p', {}, 'A +6 running count early in a 6-deck shoe means little; the same +6 with one deck left is huge. The ', el('b', {}, 'true count (TC)'), ' normalizes for depth:'),
-      el('div', { class: 'example', style: 'text-align:center;font-size:1.2em' }, 'TC = RC ÷ decks remaining (round ', el('b', {}, 'down'), ')'),
-      el('p', {}, 'Estimate decks remaining from the discard tray: cards dealt ≈ tray size; decks left = (total − dealt) ÷ 52. Round down — it is the conservative habit every pro uses, and it is what bet sizing and index plays assume.'),
-      el('div', { class: 'example' }, 'RC +9, about 3 decks left → TC +3.', el('br'),
-        'RC +9, about 1.5 decks left → 9 ÷ 1.5 = 6 → TC +6.'),
+      p('A running count of +6 means six extra high cards somewhere in what is left. Spread over six decks you would hardly notice. Packed into one deck it is huge. So divide:'),
+      el('div', { class: 'example', style: 'text-align:center;font-size:1.15em' }, 'true count = running count ÷ decks left'),
+      p('Read the decks left from the discard tray. The nearest half deck is close enough.'),
+      p(b('Always round down. '), '+3.5 becomes +3. Below zero, down means further from zero: −1.5 becomes −2. All the numbers in this app assume that.'),
+      p('To divide by a half deck, double both sides. 9 ÷ 1.5 is the same as 18 ÷ 3, which is 6.'),
+      practice(() => {
+        const { left } = makeTray();
+        return { q: 'A six-deck shoe. How many decks are left?', step: 0.5, answer: left, ok: v => Math.abs(v - left) <= 0.5, show: trayNode(left),
+          why: `The tray holds ${6 - left}, so ${left} are left. Within half a deck is fine.` };
+      }),
+      practice(() => {
+        const q = makeTrueCount(), tc = trueCountAnswer(q), raw = Math.round(100 * q.rc / q.decks) / 100;
+        return { q: `Running count ${signed(q.rc)}, ${q.decks} deck${q.decks === 1 ? '' : 's'} left. True count?`, answer: tc,
+          why: `${signed(q.rc)} ÷ ${q.decks} = ${signed(raw)}${Number.isInteger(raw) ? '' : `, down to ${signed(tc)}`}.` };
+      }),
     ],
-    widget: () => {
-      const cases = [
-        { rc: 8, decks: 4 }, { rc: -6, decks: 2 }, { rc: 12, decks: 5 }, { rc: 5, decks: 1 },
-      ];
-      let i = 0;
-      const q = el('p', {}, '');
-      const input = el('input', { type: 'number', placeholder: 'TC' });
-      const verdict = el('div', { class: 'verdict' });
-      const show = () => {
-        q.innerHTML = `RC <b>${cases[i].rc > 0 ? '+' : ''}${cases[i].rc}</b>, about <b>${cases[i].decks}</b> decks left. True count?`;
-        verdict.textContent = ''; input.value = '';
-      };
-      input.addEventListener('keydown', e => {
-        if (e.key !== 'Enter') return;
-        const ans = Math.floor(cases[i].rc / cases[i].decks);
-        const ok = parseInt(input.value, 10) === ans;
-        verdict.textContent = ok ? '✓ Correct!' : `✗ ${cases[i].rc} ÷ ${cases[i].decks} = ${(cases[i].rc / cases[i].decks).toFixed(2)} → floor = ${ans}`;
-        verdict.className = 'verdict ' + (ok ? 'ok' : 'no');
-        if (i < cases.length - 1) { i++; setTimeout(show, 1400); } else { q.textContent = 'Done — you can divide.'; }
-      });
-      show();
-      return el('div', {}, el('p', {}, 'Practice (Enter to check):'), q, input, verdict);
-    },
     quiz: [
-      { q: 'RC +10, 2.5 decks left. TC?', answer: '+4', opts: ['+4', '+5', '+2.5', '+10'] },
-      { q: 'Why round the TC down?', answer: 'Conservative — indices and bets assume the floor', opts: [' tradition only', 'It makes counting faster', 'Conservative — indices and bets assume the floor', 'Casinos require it'] },
+      { q: 'Running count +10, 2.5 decks left. True count?', answer: '+4', opts: ['+4', '+5', '+2', '+10'], why: 'Double both: 20 ÷ 5 = 4.', hint: 'Double both numbers first.' },
+      { q: 'Running count −5, 2 decks left. True count?', answer: '−3', opts: ['−3', '−2', '−5', '+3'], why: '−2.5 rounds down to −3.', hint: 'Down means further below zero.' },
+      { q: 'Which is the better shoe for you?', answer: '+4 with 1 deck left', opts: ['+4 with 1 deck left', '+8 with 4 decks left', '+10 with 5 decks left', 'They are the same'], why: 'Those are true counts of +4, +2 and +2.', hint: 'Work out the true count of each.' },
     ],
   },
   {
-    id: 'betting', title: 'Bet sizing', blurb: 'The count tells you how much to bet',
+    id: 'betting', title: 'Betting the count', blurb: 'This is where the money comes from.',
     render: () => [
-      el('p', {}, 'Counting earns nothing until you bet differently. The classic approach for a 6-deck game is a ', el('b', {}, '1–12 spread'), ' in units (a unit = table minimum):'),
-      el('div', { class: 'example' },
-        'TC ≤ +1 → 1 unit', el('br'),
-        'TC +2 → 2 units', el('br'),
-        'TC +3 → 4 units', el('br'),
-        'TC +4 → 8 units', el('br'),
-        'TC +5 or more → 12 units'),
-      el('p', {}, 'Bet the minimum in negative and neutral shoes — you still play perfect basic strategy (that keeps your play off-pattern), you just do not fund the house. Bigger spreads make more money but attract attention; the app\'s Play mode shows this advice live next to the count.'),
-      el('p', {}, 'Bankroll matters: pros bring 100–500 max bets to survive swings. The simulator gives you 1,000 and remembers your profit.'),
+      p('Counting on its own wins nothing. You play most hands at a small disadvantage and a few at an advantage, so you win by having much more money out on the few.'),
+      p('Pick a unit, the smallest bet you will make. Then follow the count and nothing else:'),
+      el('table', { class: 'stats' },
+        el('tr', {}, el('th', {}, 'True count'), el('th', {}, 'Your edge'), el('th', {}, 'Bet')),
+        ...[[0, '1 unit'], [1, '1 unit'], [2, '2 units'], [3, '4 units'], [4, '8 units'], [5, '12 units']].map(([tc, bet]) =>
+          el('tr', {}, el('td', {}, tc === 0 ? '0 or lower' : tc === 5 ? '+5 or higher' : signed(tc)),
+            el('td', {}, tc === 0 ? `${pct(edgeAt(0))} or worse` : pct(edgeAt(tc)) + (tc === 5 ? ' or better' : '')), el('td', {}, bet)))),
+      p(b('Do not chase. '), 'Losing three big bets in a row at a high count is normal. The next bet is still decided by the count.'),
+      p(b('Your bankroll has to survive the swings. '), 'With this ramp, plan on roughly 1,000 units: $5,000 for a $5 unit. With 200 units you can play perfectly and still go broke about half the time. Try both in the Bankroll Lab.'),
+      p(b('Only use money you can afford to lose. '), 'Even good counters have losing months.'),
     ],
-    widget: null,
     quiz: [
-      { q: 'TC is −2. Bet?', answer: 'Table minimum', opts: ['Table minimum', '2 units', '8 units', 'Leave the table immediately'] },
-      { q: 'What makes counting profitable?', answer: 'Betting more only when the shoe favors you', opts: ['Memorizing dealt cards', 'Betting more only when the shoe favors you', 'Hitting 16 always', 'Tipping the dealer'] },
+      { q: 'You have lost five hands in a row. The true count is 0. You bet…', answer: '1 unit', opts: ['1 unit', '2 units, a win is due', '12 units to get it back', '8 units'], why: 'At 0 the house is still ahead. Past losses change nothing.', hint: 'Only one thing decides the bet.' },
+      { q: 'You have lost three big bets. The true count is now +4. You bet…', answer: '8 units', opts: ['8 units', '1 unit, it is a bad run', 'Nothing, leave', '4 units to be safe'], why: 'This is exactly the spot you waited for. If 8 units feels like too much, your unit is too big.', hint: 'Check the ramp.' },
+      { q: 'You have $1,000. Which unit fits this ramp?', answer: 'About $1', opts: ['About $1', '$5', '$10', '$25'], why: 'About 1,000 units. At a $5 table, $1,000 is only 200 units.', hint: 'Aim for around 1,000 units.' },
     ],
   },
   {
-    id: 'i18', title: 'Illustrious 18 deviations', blurb: 'Where strategy departures from basic win the most',
+    id: 'i18', title: 'Breaking the chart', blurb: 'The hands where the count changes the right play.',
     render: () => [
-      el('p', {}, 'Basic strategy assumes a fresh shoe. At a true count far from zero, a few plays flip. The eighteen highest-value flips are the ', el('b', {}, 'Illustrious 18'), ' (per Blackjack Attack, 6-deck indices):'),
-      (() => {
-        const rows = I18.map(d => el('tr', {},
-          el('td', {}, d.name),
-          el('td', {}, d.t === 'INS' ? 'take insurance' : (d.a === 'S' ? 'stand' : d.a === 'D' ? 'double' : 'split')),
-          el('td', {}, d.t === 'INS' ? '' : 'at TC ', el('b', {}, d.t === 'INS' ? '' : (d.i > 0 ? '+' : '') + d.i)),
-        ));
-        return el('table', { class: 'stats' },
-          el('tr', {}, el('th', {}, 'Play'), el('th', {}, 'Instead'), el('th', {}, 'Index')),
-          ...rows);
-      })(),
-      el('p', {}, 'Insurance is the big one: normally never, but at TC ≥ +3 a tenth of the remaining cards being tens makes it +EV. The Play mode coaches these live — when the true count crosses an index, the coach tells you to deviate and why.'),
+      p('The chart is right for an average shoe. At some counts a few plays flip. There are hundreds, but 18 of them give you most of the value, so counters learn those. They are known as the ', b('Illustrious 18'), '.'),
+      p(b('Learn insurance first. '), 'It is worth more than any other. It pays 2 to 1, so it makes money once more than a third of the cards left are tens, which happens at +3.'),
+      el('h3', {}, 'When the count is high'),
+      p('More tens means the dealer busts more and so do you. Stand more, double more. The plays with 15 and 16 are for when it is too late to surrender.'),
+      indexTable(I18.filter(d => d.i >= 0 && d.name !== '12 v 4')),
+      el('h3', {}, 'When the count is low'),
+      p('Fewer tens, so the dealer survives more often. Stop waiting for her to bust:'),
+      indexTable(I18.filter(d => d.a === 'S' && (d.i < 0 || d.name === '12 v 4')), true),
+      el('h3', {}, 'Extra surrenders'),
+      p('Where surrender is offered, four more hands. 15 v 10 is already on the chart, but below 0 you hit it instead.'),
+      indexTable(FAB4),
+      p('Splitting tens is on the list, but it makes you stand out more than almost anything else. Many counters skip it on purpose.'),
     ],
-    widget: null,
     quiz: [
-      { q: '16 v 10 with TC exactly 0?', answer: 'Stand (deviation)', opts: ['Hit (basic)', 'Stand (deviation)', 'Surrender', 'Double'] },
-      { q: 'Insurance becomes correct at TC…', answer: '+3 or higher', opts: ['+1 or higher', '+3 or higher', '0 or higher', 'never'] },
-      { q: 'Deviations matter because…', answer: 'A high shoe changes the EV of plays', opts: ['They confuse the pit boss', 'A high shoe changes the EV of plays', 'Basic strategy is wrong', 'They speed up the game'] },
+      { q: 'Your first two cards make 16 against a 10. The true count is +2. Surrender is allowed.', answer: 'Surrender', opts: ['Surrender', 'Stand', 'Hit', 'Double'], why: 'Surrender beats both standing and hitting here at any normal count. Standing at 0 or more is for when surrender is gone.', hint: 'Which option is only there on the first two cards?' },
+      { q: 'You have three cards making 16 against a 10. The true count is +2.', answer: 'Stand', opts: ['Stand', 'Hit', 'Surrender', 'Split'], why: 'Too late to surrender, and at 0 or higher standing beats hitting.', hint: 'Look at the first table.' },
+      { q: 'You have 12 against a 4 and the true count is −2.', answer: 'Hit', opts: ['Hit', 'Stand', 'Double', 'Surrender'], why: 'Fewer tens means she busts less and you are safer hitting.', hint: 'Low counts mean fewer tens.' },
+      { q: 'You have a blackjack, the dealer shows an ace, and the true count is +1. Even money?', answer: 'No', opts: ['No', 'Yes, it is guaranteed'], why: 'Even money is insurance under another name. Below +3, saying no earns more over time.', hint: 'It is the same bet as insurance.' },
+    ],
+  },
+  {
+    id: 'casino', title: 'At a real table', blurb: 'What the app cannot show you.',
+    render: () => [
+      p(b('Is it legal? '), 'Counting in your head is legal in the US and most other places. Using a phone or any device to do it is a crime in some, including Nevada. Casinos are usually private businesses, so in many places they can tell you to stop playing blackjack or ask you to leave. Check the rules where you are.'),
+      p(b('Pick the game before the seat. '), 'In order of importance:'),
+      el('ul', {}, li('Blackjack pays 3 to 2, never 6 to 5.'), li('The dealer deals at least 4½ of 6 decks before shuffling.'), li('No machine that shuffles after every hand. There is nothing to count.'),
+        li('The dealer stands on soft 17, you can double after splitting, and surrender is offered.')),
+      p(b('It is louder and faster than this. '), 'People talk to you, drinks arrive, and the dealer sweeps the cards away. Before you risk money you should be able to count down a deck in about 30 seconds without a mistake, and play the chart without thinking.'),
+      p(b('What gives counters away '), 'is a bet that jumps from small to big as the count rises. That is also the part that makes money, so nobody hides it perfectly. Raise it in steps, and do not stay for hours.'),
+      p(b('If they ask you to stop, '), 'be polite, take your chips and go.'),
+      p(b('Be honest about the pay. '), 'At a $5 unit, perfect counting earns a few dollars an hour on average and can swing by a hundred or more. Do it because it is a satisfying skill.'),
+      p(b('Know when to stop. '), 'If you are hiding losses, borrowing to play, or chasing, take a break and talk to someone. Most countries have a free, private gambling helpline.'),
+    ],
+    quiz: [
+      { q: 'Which table is best for a counter?', answer: '6 decks, 3 to 2, deals 4½ decks', opts: ['6 decks, 3 to 2, deals 4½ decks', 'Single deck, 6 to 5', '6 decks, 3 to 2, shuffles every hand', '8 decks, 6 to 5'], why: 'Fair pay and deep dealing matter more than fewer decks.', hint: 'Check the payout first.' },
+      { q: 'Can you use an app on your phone to count at the table?', answer: 'No, never', opts: ['No, never', 'Yes, counting is legal', 'Only on breaks', 'Only for the true count'], why: 'Devices are banned at the table, and in some places using one is a crime. This app is for practice at home.', hint: 'Your head is allowed. What about a device?' },
+      { q: 'When are you ready to play for real?', answer: 'A deck in 30 seconds, no mistakes, chart by heart', opts: ['A deck in 30 seconds, no mistakes, chart by heart', 'After one good session', 'Once you finish these lessons', 'When you feel lucky'], why: 'And a bankroll you can afford to lose. All three.', hint: 'Which one can you measure?' },
     ],
   },
 ];

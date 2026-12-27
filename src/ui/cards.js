@@ -57,6 +57,22 @@ export function flipUp(node) {
   }
 }
 
+// a speech bubble with a character's portrait
+export function speech(who, text) {
+  return el('div', { class: 'speech' },
+    el('img', { class: 'portrait', src: `src/assets/anime/${who.art}.svg`, alt: '' }),
+    el('div', { class: 'speech-text' }, el('b', {}, who.name), el('p', {}, text)));
+}
+
+// a discard tray holding `total - left` decks
+export function trayNode(left, total = 6) {
+  const used = Math.max(0, total - left);
+  return el('div', { class: 'tray', role: 'img', 'aria-label': `Discard tray for a ${total}-deck shoe` },
+    el('div', { class: 'tray-cards', style: `height:${(100 * used / total).toFixed(1)}%` }));
+}
+
+export const signed = n => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '0');
+
 export function showModal(content) {
   const modal = document.getElementById('modal');
   const box = document.getElementById('modal-box');
@@ -69,6 +85,6 @@ export function hideModal() {
 }
 
 export function fmtMoney(n) {
-  const s = Math.abs(n) % 1 ? Math.abs(n).toFixed(2) : Math.abs(n).toString();
-  return (n < 0 ? '-$' : '$') + Number(s).toLocaleString('en-US');
+  const digits = Math.abs(n) % 1 ? 2 : 0;
+  return (n < 0 ? '-$' : '$') + Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits });
 }

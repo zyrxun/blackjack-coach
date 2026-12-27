@@ -1,11 +1,13 @@
 // trainer.js — Perfect Strategy trainer: basic-strategy drills, no counting
 import {
-  basicStrategy, randomScenario, scenarioKey, upValue, ACTION_NAMES,
+  basicStrategy, randomScenario, scenarioKey, ACTION_NAMES,
 } from '../engine/strategy.js';
 import { isDue, byWeakness, grade, scenarioForKey } from '../engine/spaced.js';
-import { handValue, isPair, TEN_VALUED } from '../engine/hand.js';
+import { isPair } from '../engine/hand.js';
+import { dealScenario } from '../engine/curriculum.js';
 import { cardNode, el, showModal, hideModal, flipUp } from './cards.js';
-import { load, save } from './store.js';
+import { save } from './store.js';
+import { whyText, handLabel, prettyKey } from './explain.js';
 
 let state = null;
 let session = null;
@@ -83,7 +85,8 @@ function genScenario() {
     const s = scenarioForKey(due[0][0]);
     if (s) return s;
   }
-  for (let i = 0; i < 400; i++) {
+  if (session.focus === 'all') return dealScenario({ kind: 'any' });
+  for (let i = 0; i < 5000; i++) {
     const s = randomScenario();
     const key = scenarioKey(s.cards, s.dealerUp);
     const kind = key.split('-')[0];
@@ -104,7 +107,6 @@ function nextHand() {
   if (session.timer) { clearTimeout(session.timer); session.timer = null; }
   session.cur = genScenario();
   const { cards, dealerUp } = session.cur;
-  const { total, soft } = handValue(cards);
   const $ = id => document.getElementById(id);
   const dealer = cardNode(dealerUp, { faceDown: true });
   const c1 = cardNode(cards[0], { faceDown: true });
@@ -113,7 +115,7 @@ function nextHand() {
   $('trainer-player').replaceChildren(c1, c2);
   [c1, c2, dealer].forEach(c => flipUp(c));
   $('trainer-hand-total').textContent =
-    (isPair(cards) ? `Pair ${cards[0].rank},${cards[1].rank} — ` : soft ? 'Soft ' : 'Hard ') + total;
+    handLabel(cards);
   $('trainer-verdict').textContent = '';
   $('trainer-verdict').className = '';
   $('trainer-why').textContent = '';
@@ -157,8 +159,8 @@ function answer(act) {
   const $ = id => document.getElementById(id);
   const verdict = $('trainer-verdict');
   verdict.textContent = ok
-    ? `✓ Perfect — ${ACTION_NAMES[expected]}${session.streak >= 3 ? `  ·  ${session.streak} in a row 🔥` : ''}`
-    : `✗ ${ACTION_NAMES[act]} — correct play is ${ACTION_NAMES[expected]}`;
+    ? `✓ ${ACTION_NAMES[expected]}${session.streak >= 3 ? `  ·  ${session.streak} in a row 🔥` : ''}`
+    : `✗ ${ACTION_NAMES[act]}. The right play is ${ACTION_NAMES[expected]}.`;
   verdict.className = ok ? 'ok' : 'no';
   $('trainer-why').textContent = whyText(session.cur, expected);
   document.querySelectorAll('#trainer-actions .btn.action').forEach(b => {
@@ -169,7 +171,7 @@ function answer(act) {
   $('trainer-next').style.display = '';
   renderProgress();
   renderMastery();
-  if (ok) session.timer = setTimeout(() => nextHand(), 1100);
+  if (ok) session.timer = setTimeout(() => nextHand(), 1500);
 }
 
 function renderProgress() {
@@ -228,7 +230,7 @@ function endSession(finished) {
   if (finished && s.n > 0) {
     state.stats.drills.unshift({
       when: Date.now(),
-      mode: 'Perfect strategy',
+      mode: 'Perfect strategy', kind: 'strategy',
       cards: s.n,
       checks: s.n,
       correct: s.correct,
@@ -276,61 +278,6 @@ function endSession(finished) {
   document.getElementById('trainer-run').classList.add('hidden');
 }
 
-function prettyKey(k) {
-  const [kind, total, , up] = k.split('-');
-  const upTxt = up === '11' ? 'A' : up;
-  if (kind === 'pair') return `${total === 'A' ? 'A,A' : `${total},${total}`} v ${upTxt}`;
-  return `${kind} ${total} v ${upTxt}`;
-}
-
-// ---------- the coaching "why" (shared with Story Mode) ----------
-export function whyText(s, act) {
-  const up = upValue(s.dealerUp);
-  const { total, soft } = handValue(s.cards);
-  const upTxt = up === 11 ? 'A' : up;
-  const weak = up >= 2 && up <= 6;
-  if (isPair(s.cards)) {
-    const r = s.cards[0].rank;
-    if (r === 'A') return 'A,A starts as soft 12 — splitting makes two strong hands. Always split.';
-    if (r === '8') return '16 is the worst hand in the game — 8,8 becomes two hands starting at 8. Always split.';
-    if (TEN_VALUED.has(r)) return '20 wins most hands — never break up a made 20.';
-    if (r === '5') return '5,5 is just hard 10 — one good card wins double money. Double, never split.';
-    if (r === '9') return act === 'P'
-      ? `9,9 vs ${upTxt}: 18 underperforms here — two hands starting at 9 win more. Split.`
-      : 'vs 7, 10 or A your 18 is already good — stand instead of splitting.';
-    if (r === '7') return act === 'P'
-      ? '7,7 vs 2-7: two hands from 7 beat one 14, and 14 loses to strong up-cards.'
-      : 'vs 8+ the dealer already beats 14 too often — just hit.';
-    if (r === '6') return act === 'P'
-      ? '6,6 vs a weak up-card: two hands from 6 beat one stiff 12.'
-      : 'against this up-card, splitting 6s just loses twice — hit.';
-    if (r === '4') return act === 'P'
-      ? '4,4 vs 5-6 only: the weak up-card makes two hands from 4 worth it (with DAS).'
-      : '4,4 is a poor split — play it as hard 8 and hit.';
-    return act === 'P'
-      ? '2,2 / 3,3 vs 2-7: the dealer is weak (2-6) or 14 is hopeless (7) — take two hands.'
-      : 'vs 8+ splitting deuces loses twice — hit.';
-  }
-  if (soft) {
-    if (act === 'D') return `Soft ${total} can't bust with one card, and ${upTxt} is weak — double to press your edge.`;
-    if (act === 'S') return total === 18
-      ? `A,7 vs ${upTxt} — 18 plays well here; doubling risks the hand for little.`
-      : `Soft ${total} is already there — stand.`;
-    return `Soft ${total} can't bust — hit and try to improve.`;
-  }
-  if (act === 'D') return `Hard ${total} vs ${upTxt}: one ten-valued card (31% of the shoe) makes a strong 20-21 — double.`;
-  if (act === 'R') return `Hard ${total} vs ${upTxt} wins so rarely that losing half the bet beats playing it out.`;
-  if (act === 'S') {
-    if (total >= 17) return `Hard ${total} — you are past the bust zone. Stand, always.`;
-    if (total === 12) return '12 vs 4-6: the dealer busts often from these — stand and stay out of the bust path.';
-    if (weak) return `Dealer ${upTxt} must draw to 17 and busts often — stand on your stiff and let them bust.`;
-    return `Hard ${total} — 17+ is where stiff hands were heading anyway. Stand.`;
-  }
-  if (total <= 8) return `Hard ${total} can't bust — always hit.`;
-  if (total >= 12) return `Dealer ${upTxt} (7-A) usually makes 17+ — 12-16 rarely wins as-is, so you must improve. Hit.`;
-  return `Hard ${total}: too low to stand on — take a card.`;
-}
-
 // ---------- strategy chart (rendered from the engine, never hand-copied) ----------
 const CARD = rank => ({ rank, suit: 'S' });
 const UPS = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
@@ -366,7 +313,7 @@ function chartTable(title, kind, values) {
 
 function showChart() {
   showModal(el('div', { id: 'trainer-chart-wrap' },
-    el('div', { class: 'panel-title' }, 'Perfect basic strategy — 6 decks, S17, DAS'),
+    el('div', { class: 'panel-title' }, 'Perfect basic strategy — 6 decks, S17, DAS, surrender'),
     el('div', { class: 'chart-legend' },
       el('span', {}, el('span', { class: 'cc H' }, 'H'), ' Hit'),
       el('span', {}, el('span', { class: 'cc S' }, 'S'), ' Stand'),

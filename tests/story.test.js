@@ -1,97 +1,100 @@
-// story.test.js — Story Mode curriculum: coverage, answers, and passability
+// story.test.js — Story Mode: every stage teaches what it tests, and answers are right
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  STAGES, scenarioMatches, starsFor, makeCountSequence, choiceSet,
-  trueCountAnswer, betAnswer,
+  STAGES, CHAPTERS, CAST, PLAY_GATE, scenarioMatches, dealScenario, starsFor, makeCountSequence, choiceSet,
+  trueCountAnswer, makeTrueCount, makeTray, makeBet, betAnswer, UNIT_CHOICES, makeInsurance, makeDeviation, makeShoeRounds, expectedPlay,
 } from '../src/engine/curriculum.js';
-import { basicStrategy, withDeviations, randomScenario, betSpread } from '../src/engine/strategy.js';
+import { randomScenario, scenarioKey } from '../src/engine/strategy.js';
+import { cardValue, handValue } from '../src/engine/hand.js';
 import { tagFor } from '../src/engine/count.js';
+import { mulberry32 } from '../src/engine/shoe.js';
 
-function seeded(seed) {
-  return function () {
-    seed |= 0; seed = (seed + 0x6D2B79F5) | 0;
-    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
+const hands = STAGES.filter(s => s.challenge.kind === 'hands');
 
-test('the path is well-formed and progressively unlocked', () => {
-  assert.equal(STAGES.length, 13);
-  assert.equal(new Set(STAGES.map(s => s.id)).size, STAGES.length, 'unique ids');
+test('the path is well formed', () => {
+  assert.equal(new Set(STAGES.map(s => s.id)).size, STAGES.length);
+  assert.deepEqual([...new Set(STAGES.map(s => s.chapter))], CHAPTERS.map(c => c.id));
   for (const s of STAGES) {
-    assert.ok(s.icon && s.title && s.blurb);
-    assert.ok(s.teach.length >= 2, `${s.id} teaches something`);
-    assert.ok(s.challenge.count >= 8 || s.challenge.seqs >= 1 || s.challenge.items.length >= 3);
+    assert.ok(s.icon && s.title && s.blurb && s.teach.length >= 2);
+    for (const [who, line] of [...s.scene, s.outro]) assert.ok(CAST[who] && line);
+  }
+  assert.equal(STAGES.findIndex(s => s.id === PLAY_GATE), 9); // "10 stages" on the Play lock
+});
+
+test('practice cards come from a real deck: 4 in 13 are worth ten', () => {
+  const rng = mulberry32(3);
+  let tens = 0;
+  for (let i = 0; i < 20000; i++) if (cardValue(randomScenario(rng).dealerUp.rank) === 10) tens++;
+  assert.ok(Math.abs(tens / 20000 - 4 / 13) < 0.02, `${tens / 20000}`);
+  let sum = 0;
+  for (let i = 0; i < 4000; i++) sum += makeCountSequence(rng, 10).expected;
+  assert.ok(Math.abs(sum / 4000) < 0.2, 'count sequences lean neither way');
+});
+
+test('stages only deal hands that match, and never ask for an untaught play', () => {
+  const rng = mulberry32(9);
+  const allowed = {
+    'first-hands': 'HS', 'stiff-hands': 'HS', 'strong-dealer': 'H', 'never-bust': 'HS',
+    'double-down': 'HD', 'soft-hands': 'HSD', 'pairs-101': 'PSDH', 'pairs-small': 'PSH', surrender: 'RHSP',
+  };
+  for (const st of hands) for (let i = 0; i < 400; i++) {
+    const c = st.challenge;
+    if (c.plays) continue;
+    const s = dealScenario(c.filter, rng);
+    assert.ok(scenarioMatches(s, c.filter));
+    const { action } = expectedPlay(s, null, { surrender: c.surrender !== false });
+    if (allowed[st.id]) assert.ok(allowed[st.id].includes(action), `${st.id}: ${scenarioKey(s.cards, s.dealerUp)} wants ${action}`);
   }
 });
 
-test('scenarioMatches filters the right hands', () => {
-  const h16v10 = randomScenario(seeded(1)); // may not match; use explicit hands instead
-  const mk = (a, b, up) => ({ cards: [{ rank: a, suit: 'S' }, { rank: b, suit: 'H' }], dealerUp: { rank: up, suit: 'C' } });
-  assert.equal(scenarioMatches(mk('10', '6', '10'), { kind: 'hard', total: [12, 16], up: [2, 6] }), false);
-  assert.equal(scenarioMatches(mk('10', '6', '6'), { kind: 'hard', total: [12, 16], up: [2, 6] }), true);
-  assert.equal(scenarioMatches(mk('A', '7', '6'), { kind: 'soft' }), true);
-  assert.equal(scenarioMatches(mk('A', '7', '6'), { kind: 'hard' }), false);
-  assert.equal(scenarioMatches(mk('8', '8', '5'), { kind: 'pair', ranks: ['A', '8'] }), true);
-  assert.equal(scenarioMatches(mk('9', '9', '5'), { kind: 'pair', ranks: ['A', '8'] }), false);
-  assert.equal(scenarioMatches(mk('A', 'A', '9'), { kind: 'pair', ranks: ['A', '8'] }), true);
-  assert.equal(scenarioMatches(mk('10', 'J', '6'), { kind: 'any' }), true, 'hard 20');
-  assert.equal(scenarioMatches(mk('10', '6', '10'), null), true, 'null filter = everything');
-});
-
-test('every hands stage is passable by perfect play (filters generate hands)', () => {
-  for (const st of STAGES.filter(s => s.challenge.kind === 'hands')) {
-    const { challenge } = st;
-    let found = 0;
-    for (let i = 0; i < 6000 && found < challenge.count * 2; i++) {
-      const s = randomScenario(seeded(1000 + i));
-      if (!scenarioMatches(s, challenge.filter)) continue;
-      found++;
-      const opts = { das: true, canDouble: true, canSplit: true, canSurrender: true };
-      if (challenge.grade === 'deviations') {
-        const r = withDeviations(s.cards, s.dealerUp, challenge.tcScript[0], opts);
-        assert.ok(['H', 'S', 'D', 'P', 'R'].includes(r.action), `${st.id}: legal action`);
-      } else {
-        const a = basicStrategy(s.cards, s.dealerUp); // must not throw for any filtered hand
-        assert.ok(['H', 'S', 'D', 'P', 'R'].includes(a), `${st.id}: legal action`);
-      }
+test('count-play stages land on both sides of the index', () => {
+  const rng = mulberry32(5);
+  for (const st of hands.filter(s => s.challenge.plays)) {
+    let flips = 0;
+    for (let i = 0; i < 1000; i++) {
+      const s = makeDeviation(st.challenge.plays, rng);
+      assert.ok(handValue(s.cards).total <= 21);
+      if (expectedPlay(s, s.tc).deviation) flips++;
     }
-    assert.ok(found >= challenge.count, `${st.id}: filter produces enough hands (got ${found})`);
+    assert.ok(flips > 300 && flips < 700, `${st.id}: ${flips}`);
   }
 });
 
-test('count sequences sum the Hi-Lo tags exactly', () => {
-  for (const seed of [1, 2, 3, 42]) {
-    const { cards, expected } = makeCountSequence(seeded(seed), 10);
-    assert.equal(cards.length, 10);
-    const manual = cards.reduce((n, c) => n + tagFor(c.rank), 0);
-    assert.equal(expected, manual);
-  }
-});
-
-test('choice sets contain the answer and three distinct others', () => {
-  for (const e of [-4, -1, 0, 2, 7, 12]) {
-    const opts = choiceSet(e);
-    assert.equal(opts.length, 4);
-    assert.ok(opts.includes(e));
+test('multiple choice holds the answer, in no fixed place', () => {
+  const rng = mulberry32(2), seen = [0, 0, 0, 0];
+  for (let i = 0; i < 4000; i++) {
+    const opts = choiceSet(-3, rng);
     assert.equal(new Set(opts).size, 4);
+    seen[opts.indexOf(-3)]++;
   }
-  const pos = choiceSet(1, 2, 1); // bets: no zero/negative units
-  assert.ok(pos.every(v => v >= 1));
+  assert.ok(Math.min(...seen) > 800, seen.join());
 });
 
-test('quiz answers derive from the engine, not hand-copied numbers', () => {
-  assert.equal(trueCountAnswer({ rc: 6, decks: 3 }), Math.floor(6 / 3));
-  assert.equal(trueCountAnswer({ rc: -3, decks: 2 }), -2); // floor, not truncate
-  for (const st of STAGES.filter(s => s.challenge.kind === 'bet')) {
-    for (const item of st.challenge.items) {
-      assert.equal(betAnswer(item), betSpread(item.tc, 5) / 5);
-    }
+test('count, tray, true count, bet and insurance questions', () => {
+  const rng = mulberry32(11);
+  assert.equal(trueCountAnswer({ rc: -3, decks: 2 }), -2);
+  assert.equal(trueCountAnswer({ rc: 7, decks: 2 }), 3);
+  for (let i = 0; i < 500; i++) {
+    const { cards, expected } = makeCountSequence(rng, 14);
+    assert.equal(expected, cards.reduce((n, c) => n + tagFor(c.rank), 0));
+    const t = makeTray(rng); assert.ok(t.left >= 1.5 && t.left <= 5.5 && t.left % 0.5 === 0);
+    assert.ok(Math.abs(makeTrueCount(rng).rc) >= 2);
+    assert.ok(UNIT_CHOICES.includes(betAnswer(makeBet(rng, i))));
+    const q = makeInsurance(rng, i); assert.equal(q.take, q.tc >= 3);
   }
 });
 
-test('stars thresholds are ordered and gate progression', () => {
+test('the Moon Table keeps one honest shoe', () => {
+  const rounds = makeShoeRounds(5, mulberry32(4));
+  rounds.forEach((r, i) => {
+    if (i) assert.equal(r.start, rounds[i - 1].rc);
+    assert.equal(r.rc, r.start + r.seen.reduce((n, c) => n + tagFor(c.rank), 0));
+    assert.equal(r.tc, Math.floor(r.rc / r.left));
+    assert.equal(r.hand.tc, r.tc);
+  });
+});
+
+test('stars thresholds', () => {
   assert.deepEqual([0, 74, 75, 84, 85, 94, 95, 100].map(starsFor), [0, 0, 1, 1, 2, 2, 3, 3]);
 });

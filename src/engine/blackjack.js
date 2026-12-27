@@ -2,6 +2,7 @@
 import { Shoe } from './shoe.js';
 import { handValue, isBlackjack, isBust, isPair, TEN_VALUED } from './hand.js';
 import { Counter } from './count.js';
+import { basicStrategy } from './strategy.js';
 
 export const ACTIONS = { HIT: 'H', STAND: 'S', DOUBLE: 'D', SPLIT: 'P', SURRENDER: 'R' };
 
@@ -16,6 +17,7 @@ export class Table {
       penetration: 0.75,
       maxHands: 4,
       minBet: 5,
+      others: 0,          // other players at the table (basic strategy, for counting practice)
       ...opts,
     };
     this.counter = new Counter();
@@ -57,7 +59,10 @@ export class Table {
       dealer: [],            // [{card, faceUp}]
       insuranceBet: 0,
       insuranceResolved: false,
+      insuranceNet: 0,
+      others: Array.from({ length: this.rules.others }, () => ({ cards: [], result: null })),
     };
+    for (const o of this.round.others) { this._dealTo(o); this._dealTo(o); }
     this._dealTo(this.round.hands[0]);
     this._dealDealer(true);            // dealer up card first (US order)
     this._dealTo(this.round.hands[0]);
@@ -90,15 +95,9 @@ export class Table {
     const dealerBJ = this._peek();
     if (dealerBJ) return;               // _peek settled the round
     // no dealer blackjack: insurance lost (stake already deducted)
-    const ph = r.hands[0];
-    if (isBlackjack(ph.cards)) {
-      ph.result = 'bj';
-      this.bankroll += ph.bet * (1 + this.rules.blackjackPays);
-      this._finishRound();
-    } else {
-      r.phase = 'player';
-      this._autoAdvance();
-    }
+    r.insuranceNet = -r.insuranceBet;
+    r.phase = 'player';
+    this._autoAdvance();
   }
 
   playerAction(action) {
@@ -208,7 +207,9 @@ export class Table {
     }
     if (r.insuranceBet > 0) {
       this.bankroll += r.insuranceBet * 3; // stake back + 2:1
+      r.insuranceNet = r.insuranceBet * 2;
     }
+    for (const o of r.others) o.result = isBlackjack(o.cards) ? 'push' : 'lose';
     r.phase = 'settle';
     r.results = results;
     this._record(results);
@@ -230,14 +231,33 @@ export class Table {
     this._dealerPlay();
   }
 
+  // the other seats act after you, using basic strategy (they never split)
+  _othersPlay() {
+    const up = this.round.dealer[0].card;
+    for (const o of this.round.others) {
+      if (isBlackjack(o.cards)) continue;
+      while (handValue(o.cards).total < 21) {
+        const act = basicStrategy(o.cards, up, {
+          canSplit: false, canSurrender: false, canDouble: o.cards.length === 2,
+        });
+        if (act === 'S') break;
+        this._dealTo(o);
+        if (act === 'D') break;
+      }
+    }
+  }
+
   _dealerPlay() {
     const r = this.round;
+    this._othersPlay();
     const hole = r.dealer[1];
     if (!hole.faceUp) {
       hole.faceUp = true;
       this.counter.add(hole.card);
     }
-    const anyLive = r.hands.some(h => !h.busted && !h.surrendered);
+    const natural = h => isBlackjack(h.cards) && !h.fromSplit;
+    const anyLive = r.hands.some(h => !h.busted && !h.surrendered && !natural(h))
+      || r.others.some(o => !isBust(o.cards) && !isBlackjack(o.cards));
     if (anyLive) {
       // draw to 17; hit soft 17 when the rule says so
       for (;;) {
@@ -299,14 +319,13 @@ export class Table {
         results.push({ outcome: 'push', net: 0 });
       }
     }
+    for (const o of r.others) {
+      const v = handValue(o.cards).total;
+      o.result = v > 21 ? 'bust' : isBlackjack(o.cards) ? 'bj' : dv.total > 21 || v > dv.total ? 'win' : v < dv.total ? 'lose' : 'push';
+    }
     r.phase = 'settle';
     r.results = results;
     this._record(results);
-  }
-
-  _finishRound() {
-    this.round.phase = 'settle';
-    this._record([{ outcome: 'bj', net: this.round.bet * this.rules.blackjackPays }]);
   }
 
   _record(results) {
@@ -316,7 +335,7 @@ export class Table {
       bet: r.bet,
       tc: this.trueCount,
       results,
-      net: results.reduce((s, x) => s + x.net, 0),
+      net: results.reduce((s, x) => s + x.net, 0) + r.insuranceNet,
     });
   }
 
@@ -325,10 +344,10 @@ export class Table {
     const r = this.round;
     const h = r.hands[r.active];
     if (h && isBlackjack(h.cards) && !h.fromSplit && r.phase === 'player') {
-      // only reachable when dealer had no BJ; pay immediately
-      this.bankroll += h.bet * (1 + this.rules.blackjackPays);
-      h.result = 'bj';
-      this._finishRound();
+      // only reachable when the dealer has no blackjack: stand on it, and let the
+      // round finish normally so the hole card is shown and counted
+      h.stood = true;
+      this._nextHand();
     } else if (h && handValue(h.cards).total === 21 && h.cards.length === 2) {
       h.stood = true;
       this._nextHand();
