@@ -39,7 +39,7 @@ function openLesson(i) {
   const view = document.getElementById('lesson-view');
   list.classList.add('hidden');
   view.classList.remove('hidden');
-  view.replaceChildren(el('div', { class: 'panel' },
+  view.replaceChildren(el('button', { class: 'btn small back-btn', onclick: renderList }, '‹ All lessons'), el('div', { class: 'panel' },
     el('div', { class: 'panel-title' }, i === 0 ? 'Lesson 0 — start here' : `Lesson ${i + 1} of ${LESSONS.length}`),
     el('div', { class: 'lesson-body' },
       el('h2', {}, L.title),
@@ -54,9 +54,10 @@ function openLesson(i) {
       i > 0 ? el('button', { class: 'btn', onclick: () => openLesson(i - 1) }, '← Previous') : el('span'),
       i < LESSONS.length - 1
         ? el('button', { class: 'btn primary', onclick: () => openLesson(i + 1) }, 'Next lesson →')
-        : el('button', { class: 'btn primary', onclick: () => gotoFn('play') }, 'Go play →'),
+        : el('button', { class: 'btn primary', onclick: () => gotoFn('runs') }, 'Go play →'),
     ),
   ));
+  window.scrollTo(0, 0);
 }
 
 function quiz(questions, onPass) {
@@ -322,7 +323,7 @@ const LESSONS = [TOUR,
           check.querySelector('.verdict').className = 'verdict ' + (ok ? 'ok' : 'no');
         }
       });
-      check.append(el('input', { type: 'number', placeholder: 'your RC', style: 'width:110px;padding:8px;border-radius:8px;background:#17130d;color:#f5f0e1;border:1px solid #3a3226;' }),
+      check.append(el('input', { type: 'number', placeholder: 'your RC', style: 'width:110px' }),
         el('div', { class: 'verdict' }));
       return el('div', {}, label, row, el('div', { style: 'display:flex;gap:12px;align-items:center;margin-top:10px' }, btn, check));
     },

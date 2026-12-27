@@ -31,7 +31,7 @@ export function el(tag, attrs = {}, ...children) {
 export function cardNode(card, { small = false, faceDown = false, showTag = false } = {}) {
   const red = card.suit === 'H' || card.suit === 'D';
   const flair = card.rank === 'A' ? 'ace' : ['J', 'Q', 'K'].includes(card.rank) ? 'face-card' : '';
-  const c = el('div', { class: `card ${small ? 'small' : ''} ${red ? 'red' : 'black'} ${faceDown ? '' : 'up'} ${flair}` });
+  const c = el('div', { class: `card ${small ? 'small' : ''} ${red ? 'red' : 'black'} ${faceDown ? '' : 'up'} ${flair}`, 'data-card': card.rank + card.suit });
   const art = el('img', { class: 'face-art', src: ART_SRC[card.rank], alt: '' });
   art.onerror = () => art.remove(); // missing file → classic look
   const front = el('div', { class: 'face front has-art' },

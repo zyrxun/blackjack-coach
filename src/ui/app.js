@@ -15,6 +15,8 @@ applyTheme(state.settings.theme);
 
 function applyTheme(t) {
   document.body.dataset.theme = t;
+  const bar = getComputedStyle(document.body).getPropertyValue('--topbar').trim();
+  document.querySelector('meta[name="theme-color"]').content = bar;
 }
 
 // the tables unlock after the school: all 6 lessons + the full story path
@@ -23,9 +25,25 @@ function playUnlocked() {
   return storyComplete() && TEACHING_LESSONS.every(id => state.stats.lessons[id]);
 }
 
+function progress() {
+  return {
+    story: Object.keys(state.stats.story).filter(id => state.stats.story[id] >= 1).length,
+    lessons: TEACHING_LESSONS.filter(id => state.stats.lessons[id]).length,
+  };
+}
+
+// menu tiles say where you are, and that Play is locked before you tap it
+function renderMenuNotes() {
+  const { story, lessons } = progress();
+  document.getElementById('menu-story-note').textContent =
+    story ? `${story} of 13 stages complete` : 'From first hand to card counter';
+  document.getElementById('menu-play-note').textContent = playUnlocked()
+    ? 'Your players · persistent bankrolls'
+    : `🔒 Unlocks after Story ${story}/13 and Lessons ${lessons}/${TEACHING_LESSONS.length}`;
+}
+
 function renderGate() {
-  const storyDone = Object.keys(state.stats.story).filter(id => state.stats.story[id] >= 1).length;
-  const lessonsDone = TEACHING_LESSONS.filter(id => state.stats.lessons[id]).length;
+  const { story: storyDone, lessons: lessonsDone } = progress();
   const bar = (label, done, total) => el('div', { style: 'margin:8px 0' },
     el('div', { style: 'display:flex;justify-content:space-between;font-size:0.9em' },
       el('span', {}, label), el('span', {}, `${done}/${total}`)),
@@ -52,9 +70,17 @@ function show(screen) {
   }
   document.querySelectorAll('.screen').forEach(s => s.classList.add('hidden'));
   document.getElementById('screen-' + screen).classList.remove('hidden');
+  document.body.dataset.screen = screen;
+  const section = screen === 'play' || screen === 'gate' ? 'runs' : screen;
+  document.querySelectorAll('#main-nav [data-goto]').forEach(b => {
+    if (b.dataset.goto === section) b.setAttribute('aria-current', 'page');
+    else b.removeAttribute('aria-current');
+  });
+  window.scrollTo(0, 0);
   const inPlay = screen === 'play';
   document.getElementById('hdr-bankroll').classList.toggle('hidden', !inPlay);
   document.getElementById('hdr-count').classList.toggle('hidden', !inPlay);
+  if (screen === 'menu') renderMenuNotes();
   if (screen === 'story') enterStory();
   if (screen === 'lab') enterLab();
   if (screen === 'runs') enterRuns();
@@ -144,7 +170,7 @@ function strategySection(strategy) {
     el('div', { class: 'stats-tables' },
       el('div', {},
         el('div', { class: `big-stat ${cls}` }, pct(right, seen)),
-        el('p', { style: 'color:#9d947c;margin:4px 0 14px' }, `mastery over ${seen} trained decisions`),
+        el('p', { style: 'color:var(--muted);margin:4px 0 14px' }, `mastery over ${seen} trained decisions`),
         el('table', { class: 'stats' },
           ...Object.entries(cat).map(([c, [s2, r2]]) => el('tr', {},
             el('td', {}, CAT_NAMES[c]),
@@ -162,7 +188,7 @@ function strategySection(strategy) {
                 el('td', {}, Math.round(100 * v.right / v.seen) + '%'),
               )),
             )
-          : el('p', { style: 'color:#9d947c;margin:8px 0' }, 'No persistent mistakes — keep drilling.'),
+          : el('p', { style: 'color:var(--muted);margin:8px 0' }, 'No persistent mistakes — keep drilling.'),
       ),
     ),
   ];
@@ -218,7 +244,7 @@ function renderStats() {
       el('div', {},
         el('div', { class: 'panel-title' }, 'Counting'),
         el('div', { class: `big-stat ${s.drills.length ? (acc >= 90 ? 'good' : acc >= 70 ? '' : 'bad') : ''}` }, s.drills.length ? acc + '%' : '—'),
-        el('p', { style: 'color:#9d947c;margin:4px 0 14px' }, 'overall checkpoint accuracy'),
+        el('p', { style: 'color:var(--muted);margin:4px 0 14px' }, 'overall checkpoint accuracy'),
         el('table', { class: 'stats' },
           el('tr', {}, el('td', {}, 'Drill sessions'), el('td', {}, String(s.drills.length))),
           el('tr', {}, el('td', {}, 'Best streak'), el('td', {}, String(bestStreak))),
@@ -228,7 +254,7 @@ function renderStats() {
       el('div', {},
         el('div', { class: 'panel-title' }, 'Table play (all time)'),
         el('div', { class: `big-stat ${s.play.net > 0 ? 'good' : s.play.net < 0 ? 'bad' : ''}` }, fmtMoney(s.play.net)),
-        el('p', { style: 'color:#9d947c;margin:4px 0 14px' }, `net on ${fmtMoney(s.play.wagered)} wagered (${roi}% return)`),
+        el('p', { style: 'color:var(--muted);margin:4px 0 14px' }, `net on ${fmtMoney(s.play.wagered)} wagered (${roi}% return)`),
         el('table', { class: 'stats' },
           el('tr', {}, el('td', {}, 'Rounds played'), el('td', {}, String(s.play.rounds))),
           el('tr', {}, el('td', {}, 'Hands resolved'), el('td', {}, String(s.play.hands))),
@@ -241,17 +267,17 @@ function renderStats() {
       el('div', { class: 'panel-title', style: 'margin-top:18px' }, 'Bankroll over rounds'),
       ...profCharts,
       el('div', { class: 'panel-title', style: 'margin-top:18px' }, 'Players'),
-      el('table', { class: 'stats' },
+      el('div', { class: 'table-scroll' }, el('table', { class: 'stats' },
         el('tr', {}, el('th', {}, 'Player'), el('th', {}, 'Bankroll'), el('th', {}, 'Net'), el('th', {}, 'Rounds'), el('th', {}, 'Accuracy'), el('th', {}, 'EV lost')),
         ...profRows,
-      ),
+      )),
     ] : []),
     el('div', { class: 'panel-title', style: 'margin-top:18px' }, 'Recent drills'),
-    el('table', { class: 'stats' },
+    el('div', { class: 'table-scroll' }, el('table', { class: 'stats' },
       el('tr', {}, el('th', {}, 'Date'), el('th', {}, 'Mode'), el('th', {}, 'Cards'), el('th', {}, 'Correct'), el('th', {}, 'Streak')),
       ...drillRows,
-    ),
-    s.drills.length === 0 ? el('p', { style: 'color:#9d947c' }, 'No drills yet — run one from the Count Drill screen.') : null,
+    )),
+    s.drills.length === 0 ? el('p', { style: 'color:var(--muted)' }, 'No drills yet — run one from the Count Drill screen.') : null,
   );
 }
 

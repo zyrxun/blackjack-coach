@@ -110,8 +110,8 @@ function renderPath() {
     );
   });
   $('story-list').replaceChildren(
-    el('div', { class: 'menu-wrap', style: 'padding-top:2vh' },
-      el('h1', { style: 'font-size:1.7em' }, 'Story Mode'),
+    el('div', { class: 'menu-wrap page-head' },
+      el('h1', {}, 'Story Mode'),
       el('p', { class: 'tagline' }, done >= STAGES.length
         ? `🏆 All ${STAGES.length} stages complete — you're a card counter. ${totalStars}/${STAGES.length * 3} stars.`
         : `From your first hard 12 to betting a rich shoe. ${done}/${STAGES.length} stages · ${totalStars}/${STAGES.length * 3} stars.`),
@@ -136,7 +136,7 @@ function openStage(st) {
     ...st.teach.map(t => el('p', { class: 'tip-line' }, '💡 ', t)),
     el('p', { style: 'margin:12px 0 4px;font-weight:700' }, 'Your challenge'),
     el('p', { style: 'color:var(--muted);margin:0 0 12px' }, `${what} · pass at 75% to unlock the next stage (85% = ★★, 95% = ★★★)`),
-    el('div', { style: 'display:flex;gap:10px' },
+    el('div', { style: 'display:flex;flex-wrap:wrap;gap:10px' },
       el('button', { class: 'btn primary', onclick: () => startChallenge(st) }, 'Start challenge'),
       el('button', { class: 'btn', onclick: enterStory }, 'Back to path'),
     ),

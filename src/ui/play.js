@@ -42,7 +42,7 @@ export function initPlay(stateRef, goto) {
     }));
   $('play-bet-clear').addEventListener('click', () => { pendingBet = table ? table.rules.minBet : 5; renderAll(); });
   $('play-deal').addEventListener('click', dealRound);
-  $('play-next').addEventListener('click', () => { $('play-next').style.display = 'none'; renderAll(); });
+  $('play-next').addEventListener('click', nextRound);
   $('play-menu').addEventListener('click', () => gotoFn('runs'));
   $('play-count-toggle').addEventListener('click', () => {
     countVisible = !countVisible;
@@ -65,7 +65,12 @@ export function initPlay(stateRef, goto) {
     else if (k === 'r') doAction('R');
     else if (k === 'y' && table?.round?.phase === 'insurance') resolveInsurance(true);
     else if (k === 'n' && table?.round?.phase === 'insurance') resolveInsurance(false);
-    else if (e.key === 'Enter' && table?.round?.phase === 'settle') { $('play-next').style.display = 'none'; renderAll(); }
+    else if (e.key === 'Enter' && table?.round?.phase === 'settle') {
+      if (!$('modal').classList.contains('hidden')) return;
+      if (e.target.matches?.('button:focus-visible')) return; // let the focused button act
+      e.preventDefault();
+      nextRound();
+    }
   });
 }
 
@@ -76,12 +81,12 @@ export function enterRuns() {
     const acc = p.decisions ? Math.round(100 * p.correct / p.decisions) + '%' : '—';
     const card = el('button', { class: 'run-card' + (p.busted ? ' busted' : '') });
     card.innerHTML = `
-      ${p.busted ? '<span class="run-status bust">BUSTED</span>' : `<span class="run-status" style="color:#b7ad93">${p.rounds} rounds</span>`}
+      ${p.busted ? '<span class="run-status bust">BUSTED</span>' : `<span class="run-status" style="color:var(--muted)">${p.rounds} rounds</span>`}
       <span class="run-icon">${p.busted ? '💀' : '🎰'}</span>
       <h3>${p.name}</h3>
       <div class="run-goal">Bankroll ${fmtMoney(p.bankroll)}</div>
       <div class="run-desc">start ${fmtMoney(p.start)} · net <b style="color:${p.net > 0 ? 'var(--good)' : p.net < 0 ? 'var(--bad)' : 'inherit'}">${p.net >= 0 ? '+' : ''}${fmtMoney(p.net)}</b> · acc ${acc}</div>
-      <div class="run-progress"><div style="font-size:0.82em;color:#9d947c;margin-top:4px">${p.busted ? 'Felted. A real player starts a new bankroll.' : `Last played ${new Date(p.lastPlayed).toLocaleDateString()}`}</div></div>`;
+      <div class="run-progress"><div style="font-size:0.82em;color:var(--muted);margin-top:4px">${p.busted ? 'Felted. A real player starts a new bankroll.' : `Last played ${new Date(p.lastPlayed).toLocaleDateString()}`}</div></div>`;
     if (!p.busted) card.addEventListener('click', () => startRun(id));
     return card;
   });
@@ -91,7 +96,7 @@ export function enterRuns() {
   addCard.addEventListener('click', () => showCreateForm());
   const kids = [...cards, addCard];
   if (!profiles.length) {
-    kids.unshift(el('p', { style: 'color:#9d947c;max-width:560px;margin:0 auto 14px' },
+    kids.unshift(el('p', { style: 'color:var(--muted);max-width:560px;margin:0 auto 14px' },
       'A player is a persistent bankroll — it carries across sessions, wins and losses, exactly like real life. Cash out anytime; the roll stays until you bust it.'));
   }
   list.replaceChildren(...kids);
@@ -100,7 +105,7 @@ export function enterRuns() {
 function showCreateForm() {
   const form = el('div', {},
     el('div', { style: 'font-weight:800;font-size:1.15em;margin-bottom:6px' }, 'New player — pick a starting bankroll'),
-    el('p', { style: 'color:#b7ad93;margin:0 0 12px' }, '6 decks · S17 · DAS · late surrender · 75% pen · $5 min'),
+    el('p', { style: 'color:var(--muted);margin:0 0 12px' }, '6 decks · S17 · DAS · late surrender · 75% pen · $5 min'),
     el('div', { style: 'display:flex;gap:10px;justify-content:center;flex-wrap:wrap' },
       ...START_BANKROLLS.map(b => el('button', { class: 'btn primary', onclick: () => { hideModal(); createProfile(b); } }, fmtMoney(b)))),
     el('div', { style: 'margin-top:12px' }, el('button', { class: 'btn', onclick: hideModal }, 'Cancel')));
@@ -137,6 +142,15 @@ function startRun(id) {
 }
 
 // ---------- round flow ----------
+// clear the finished hand off the felt, ready for the next bet
+function nextRound() {
+  if (table?.round?.phase !== 'settle') return;
+  if (table.bankroll < table.rules.minBet) return; // the bust summary is on its way
+  table.round = null;
+  hideBanner();
+  renderAll();
+}
+
 function dealRound() {
   if (!table) return;
   if (table.bankroll < table.rules.minBet) { endRun('bust'); return; }
@@ -333,18 +347,26 @@ function renderHud() {
   const peak = (run.history || []).reduce((m, h) => Math.max(m, h.b), run.bankroll);
   const bankChanged = lastBankroll !== null && lastBankroll !== run.bankroll;
   lastBankroll = run.bankroll;
+  const scrolled = hud.querySelector('.hud-stats')?.scrollLeft || 0;
+  const focusId = hud.contains(document.activeElement) ? document.activeElement.id : null;
   hud.innerHTML = `
+    <div class="hud-stats">
     <div class="hud-box${bankChanged ? ' bump' : ''}"><span class="v">${fmtMoney(run.bankroll)}</span><span class="k">${run.name}</span></div>
-    <div class="hud-box"><span class="v" style="color:var(--gold)">${fmtMoney(peak)}</span><span class="k">peak roll</span></div>
+    <div class="hud-box"><span class="v" style="color:var(--gold-text)">${fmtMoney(peak)}</span><span class="k">peak roll</span></div>
     <div class="hud-box"><span class="v" style="color:${run.net > 0 ? 'var(--good)' : run.net < 0 ? 'var(--bad)' : 'inherit'}">${run.net > 0 ? '+' : ''}${fmtMoney(run.net)}</span><span class="k">net · ${run.rounds} rds</span></div>
-    <div class="hud-box"><span class="v" style="color:var(--gold)">${run.evLostUsd > 0.005 ? '-' + fmtMoney(run.evLostUsd) : '$0'}</span><span class="k">EV lost</span></div>
+    <div class="hud-box"><span class="v" style="color:var(--gold-text)">${run.evLostUsd > 0.005 ? '-' + fmtMoney(run.evLostUsd) : '$0'}</span><span class="k">EV lost</span></div>
     <div class="hud-box"><span class="v">${acc}%</span><span class="k">accuracy${run.decisions ? ` (${run.correct}/${run.decisions})` : ''}</span></div>
     <div class="hud-box"><span class="v ${run.streak >= 3 ? 'hud-flame' : ''}">${run.streak >= 3 ? '🔥' : ''}${run.streak}×</span><span class="k">streak</span></div>
     <div class="hud-box"><span class="v">${run.points}</span><span class="k">pts · ${rank(acc, run.decisions)}</span></div>
-    <button class="hud-btn ${state.settings.feedback ? '' : 'off'}" id="hud-feedback" title="Instant feedback">🎯</button>
-    <button class="hud-btn ${state.settings.sound ? '' : 'off'}" id="hud-sound" title="Sound">🔊</button>
-    <button class="hud-btn" id="hud-glossary" title="What do these words mean?">📖</button>
-    <button class="hud-btn" id="hud-cash" title="Cash out and end the run">💵</button>`;
+    </div>
+    <div class="hud-tools">
+    <button class="hud-btn ${state.settings.feedback ? '' : 'off'}" id="hud-feedback" title="Instant feedback" aria-label="Instant feedback" aria-pressed="${state.settings.feedback}">🎯</button>
+    <button class="hud-btn ${state.settings.sound ? '' : 'off'}" id="hud-sound" title="Sound" aria-label="Sound" aria-pressed="${state.settings.sound}">🔊</button>
+    <button class="hud-btn" id="hud-glossary" title="What do these words mean?" aria-label="What do these words mean?">📖</button>
+    <button class="hud-btn" id="hud-cash" title="Cash out and end the run" aria-label="Cash out and end the run">💵</button>
+    </div>`;
+  hud.querySelector('.hud-stats').scrollLeft = scrolled;
+  if (focusId) document.getElementById(focusId)?.focus();
   document.getElementById('hud-feedback').addEventListener('click', () => {
     state.settings.feedback = !state.settings.feedback;
     save(state);
@@ -366,7 +388,7 @@ function renderHud() {
 function confirmCashOut() {
   showModal(el('div', {},
     el('div', { style: 'font-weight:800;font-size:1.2em' }, 'Leave the table?'),
-    el('p', { style: 'color:#b7ad93' }, `Your bankroll stays at ${fmtMoney(run.bankroll)} (net ${run.net >= 0 ? '+' : ''}${fmtMoney(run.net)}) — waiting for next session, just like a real player walking away.`),
+    el('p', { style: 'color:var(--muted)' }, `Your bankroll stays at ${fmtMoney(run.bankroll)} (net ${run.net >= 0 ? '+' : ''}${fmtMoney(run.net)}) — waiting for next session, just like a real player walking away.`),
     el('div', { style: 'display:flex;gap:10px;justify-content:center;margin-top:12px' },
       el('button', { class: 'btn primary', onclick: () => { hideModal(); endRun('cashed'); } }, 'Walk away'),
       el('button', { class: 'btn', onclick: hideModal }, 'Keep playing'))));
@@ -382,8 +404,8 @@ function endRun(status) {
   showModal(el('div', {},
     el('div', { style: 'font-weight:900;font-size:1.4em;margin-bottom:8px' }, title),
     status === 'bust'
-      ? el('p', { style: 'color:#b7ad93' }, 'Bankroll gone. In real life this is the one number that matters — this player is done. Start a new player with a fresh roll.')
-      : el('p', { style: 'color:#b7ad93' }, `${run.name} keeps ${fmtMoney(run.bankroll)} for next session.`),
+      ? el('p', { style: 'color:var(--muted)' }, 'Bankroll gone. In real life this is the one number that matters — this player is done. Start a new player with a fresh roll.')
+      : el('p', { style: 'color:var(--muted)' }, `${run.name} keeps ${fmtMoney(run.bankroll)} for next session.`),
     el('table', { class: 'stats', style: 'margin:0 auto' },
       el('tr', {}, el('td', {}, 'Bankroll'), el('td', {}, fmtMoney(run.bankroll))),
       el('tr', {}, el('td', {}, 'Net (all sessions)'), el('td', {}, `${run.net >= 0 ? '+' : ''}${fmtMoney(run.net)}`)),
@@ -470,11 +492,11 @@ function renderAll() {
       });
       const { total, soft } = handValue(h.cards);
       const meta = el('div', { class: 'hand-meta' },
-        el('span', {}, (soft && total !== 21 ? 'soft ' : '') + total),
-        '  ', el('span', { class: 'hand-bet' }, fmtMoney(h.bet)),
+        el('span', { class: 'hand-total' }, (soft && total !== 21 ? 'soft ' : '') + total),
+        el('span', { class: 'hand-bet' }, fmtMoney(h.bet)),
         h.result && r.results ? el('span', {
-          class: r.results[i].net > 0 ? ' win' : r.results[i].net < 0 ? ' lose' : ' push',
-        }, '  ' + h.result.toUpperCase()) : '');
+          class: `hand-result ${r.results[i].net > 0 ? 'win' : r.results[i].net < 0 ? 'lose' : 'push'}`,
+        }, h.result.toUpperCase()) : '');
       const handEl = el('div', {
         class: `player-hand ${i === r.active && r.phase === 'player' ? 'active' : ''}`,
       }, cardsBox, meta);
@@ -503,6 +525,7 @@ function renderAll() {
   $('play-bet-controls').classList.toggle('hidden', !betting);
   $('play-actions').classList.toggle('hidden', betting);
   $('play-next').style.display = (r && r.phase === 'settle') ? '' : 'none';
+  $('play-bet-amount').textContent = fmtMoney(pendingBet);
 
   if (r && r.phase === 'insurance') {
     $('play-ins-yes').classList.remove('hidden');
@@ -516,6 +539,7 @@ function renderAll() {
   document.querySelectorAll('#play-actions [data-action]').forEach(b => {
     const allowed = r && r.phase === 'player' ? table.availableActions(r.active) : [];
     b.disabled = !allowed.includes(b.dataset.action);
+    b.classList.toggle('hidden', r?.phase === 'insurance');
   });
 
   // settle effects + bookkeeping
@@ -546,6 +570,8 @@ function renderAll() {
       renderHud();
       if (run.bankroll < table.rules.minBet) { setTimeout(() => endRun('bust'), 900); }
     }
+  } else if (r && r.phase === 'player') {
+    setMessage(''); // drop the insurance question once it is answered
   } else if (!r) {
     setMessage(`Bet ${fmtMoney(pendingBet)} and deal`);
   }
