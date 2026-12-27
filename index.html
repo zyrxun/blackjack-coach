@@ -12,7 +12,7 @@
 <link rel="icon" type="image/png" href="icons/icon-192.png?v=2">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=2">
 <link rel="manifest" href="manifest.webmanifest?v=2">
-<link rel="stylesheet" href="src/styles.css?v=8">
+<link rel="stylesheet" href="src/styles.css?v=9">
 </head>
 <body>
 <header class="topbar">
@@ -77,7 +77,7 @@
     </div>
     <div class="table-felt">
       <div class="dealer-area">
-        <div class="dealer-booth" aria-hidden="true"><div id="play-dealer-art"></div><div class="dealer-name">REIKA</div></div>
+        <div class="dealer-booth" aria-hidden="true"><div id="play-dealer-art"></div><div class="dealer-name"></div></div>
         <div class="dealer-cards-col">
           <div class="area-label">Dealer <span id="play-dealer-total" class="total-badge hidden"></span></div>
           <div id="play-dealer-cards" class="cards-row"></div>
@@ -92,6 +92,7 @@
       <div class="player-area">
         <div id="play-hands" class="hands-row"></div>
       </div>
+      <div id="play-fx-layer" class="fx-layer" aria-hidden="true"></div>
     </div>
     <div class="control-bar">
       <div id="play-bet-controls" class="controls-group bet-controls">
@@ -321,7 +322,11 @@
           <select id="set-others"><option value="0">None</option><option value="1">One</option><option value="2">Two</option></select>
         </label>
         <label><input type="checkbox" id="set-quiz" checked> Check my count at shuffles, and while it is hidden</label>
-        <label><input type="checkbox" id="set-dealer" checked> Show Reika, the dealer</label>
+        <label>Dealer
+          <select id="set-dealer"><option value="turns">Take turns</option><option value="reika">Reika</option><option value="homura">Homura</option><option value="shion">Shion</option><option value="kiara">Kiara</option><option value="none">No dealer</option></select>
+        </label>
+        <label><input type="checkbox" id="set-dragon" checked> Golden dragon around the table</label>
+        <label><input type="checkbox" id="set-effects" checked> Sparks, chips and blackjack cut-in</label>
         <label><input type="checkbox" id="set-sound" checked> Sound effects</label>
       </div>
       <div class="config-row">
@@ -338,6 +343,12 @@
   // install as app (iOS home screen / Android install prompt)
   if ('serviceWorker' in navigator) {
     addEventListener('load', () => navigator.serviceWorker.register('sw.js'));
+    // when an update has downloaded, show it straight away, but never in the middle of something
+    let updating = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (updating && document.body.dataset.screen === 'menu') location.reload();
+      updating = true;
+    });
   }
 </script>
 </body>
