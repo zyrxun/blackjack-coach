@@ -22,7 +22,7 @@ export const PROLOGUE = [
 
 export const CHAPTERS = [
   { id: 'stalls', title: 'The Lantern Stalls', host: 'kohaku', blurb: 'When to hit and when to stand.' },
-  { id: 'chart', title: 'The Whole Chart', host: 'yoru', blurb: 'Doubles, soft hands, splits and surrender. Finishing this unlocks Play.' },
+  { id: 'chart', title: 'The Whole Chart', host: 'yoru', blurb: 'Doubles, soft hands, splits and surrender.' },
   { id: 'count', title: 'Learning to See', host: 'yoru', blurb: 'Running count, reading the discard tray, true count.' },
   { id: 'money', title: 'Where the Money Is', host: 'akane', blurb: 'Bet sizing, insurance, and when to break the chart.' },
   { id: 'moon', title: 'The Moon Table', host: 'midori', blurb: 'Everything at once, against the house.' },
@@ -292,7 +292,7 @@ export const STAGES = [
   },
   {
     id: 'chart-boss', chapter: 'chart', icon: '📜', title: 'The full chart',
-    blurb: '20 hands from anywhere on the chart. Unlocks Play.',
+    blurb: '20 hands from anywhere on the chart.',
     scene: [
       ['yoru', 'Twenty hands. Anything can come up. Play them all correctly and the house keeps about a third of a cent of every dollar you bet.'],
       ['midori', 'A third of a cent is still mine, little one.'],
@@ -426,5 +426,3 @@ export const STAGES = [
     outro: ['midori', 'Ten years. Well played. The seat is yours whenever you want it, though I would rather you did not want it often.'],
   },
 ];
-
-export const PLAY_GATE = 'chart-boss'; // passing this stage opens the tables

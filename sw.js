@@ -1,9 +1,9 @@
 // Blackjack Coach service worker — offline support for the installed app.
 // strategy: navigation = network-first (deploys propagate), assets = cache-first.
-const VERSION = 'v5'; // bump whenever any cached file changes
+const VERSION = 'v6'; // bump whenever any cached file changes
 const CACHE = `bjc-${VERSION}`;
 const PRECACHE = [
-  './', 'index.html', 'manifest.webmanifest?v=2', 'icons/icon-192.png?v=2', 'icons/apple-touch-icon.png?v=2', 'src/styles.css?v=7',
+  './', 'index.html', 'manifest.webmanifest?v=2', 'icons/icon-192.png?v=2', 'icons/apple-touch-icon.png?v=2', 'src/styles.css?v=8',
   // anime deck
   ...['J', 'Q', 'K', 'A'].flatMap(r => ['S', 'H', 'D', 'C'].map(s => `src/assets/anime/${r}${s}.svg`)),
   'src/assets/anime/back.svg',
@@ -20,7 +20,7 @@ const PRECACHE = [
   'src/engine/shoe.js',
   'src/engine/spaced.js',
   'src/engine/strategy.js',
-  'src/ui/app.js',
+  'src/ui/app.js?v=2',
   'src/ui/cards.js',
   'src/ui/dealer.js',
   'src/ui/drill.js',

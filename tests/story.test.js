@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  STAGES, CHAPTERS, CAST, PLAY_GATE, scenarioMatches, dealScenario, starsFor, makeCountSequence, choiceSet,
+  STAGES, CHAPTERS, CAST, scenarioMatches, dealScenario, starsFor, makeCountSequence, choiceSet,
   trueCountAnswer, makeTrueCount, makeTray, makeBet, betAnswer, UNIT_CHOICES, makeInsurance, makeDeviation, makeShoeRounds, expectedPlay,
 } from '../src/engine/curriculum.js';
 import { randomScenario, scenarioKey } from '../src/engine/strategy.js';
@@ -19,7 +19,6 @@ test('the path is well formed', () => {
     assert.ok(s.icon && s.title && s.blurb && s.teach.length >= 2);
     for (const [who, line] of [...s.scene, s.outro]) assert.ok(CAST[who] && line);
   }
-  assert.equal(STAGES.findIndex(s => s.id === PLAY_GATE), 9); // "10 stages" on the Play lock
 });
 
 test('practice cards come from a real deck: 4 in 13 are worth ten', () => {

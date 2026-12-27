@@ -3,7 +3,7 @@ import { initPlay, enterRuns } from './play.js';
 import { initDrill, enterDrill, drillIsActive } from './drill.js';
 import { initLessons, enterLessons } from './lessons.js';
 import { initTrainer, trainerIsActive } from './trainer.js';
-import { initStory, storyIsActive, enterStory, chartPassed, storyProgress } from './story.js';
+import { initStory, storyIsActive, enterStory, storyProgress } from './story.js';
 import { initLab, enterLab } from './lab.js';
 import { load, save, resetAll } from './store.js';
 import { setSoundEnabled } from './sound.js';
@@ -19,32 +19,11 @@ function applyTheme(t) {
   document.querySelector('meta[name="theme-color"]').content = bar;
 }
 
-// the tables open once you can play the whole chart: Story chapters 1 and 2.
-// Anyone who already has a player keeps their seat.
-const GATE_STAGES = 10;
-function playUnlocked() {
-  return chartPassed() || Object.keys(state.profiles).length > 0;
-}
-
-// menu tiles say where you are, and that Play is locked before you tap it
+// the Story tile says how far you are
 function renderMenuNotes() {
   const { done, total } = storyProgress();
   document.getElementById('menu-story-note').textContent =
     done ? `${done} of ${total} stages passed` : 'Join the crew at Lantern Night';
-  document.getElementById('menu-play-note').textContent = playUnlocked()
-    ? 'Your players · persistent bankrolls'
-    : `🔒 Pass Story chapters 1 and 2 (${Math.min(done, GATE_STAGES)} of ${GATE_STAGES} stages)`;
-}
-
-function renderGate() {
-  const done = Math.min(storyProgress().done, GATE_STAGES);
-  const bar = (label, done, total) => el('div', { style: 'margin:8px 0' },
-    el('div', { style: 'display:flex;justify-content:space-between;font-size:0.9em' },
-      el('span', {}, label), el('span', {}, `${done}/${total}`)),
-    el('div', { class: 'run-progress-bar' }, el('div', { style: `width:${Math.round(100 * done / total)}%` })));
-  document.getElementById('gate-progress').replaceChildren(
-    bar('📖 Story chapters 1 and 2', done, GATE_STAGES),
-  );
 }
 
 function show(screen) {
@@ -57,14 +36,10 @@ function show(screen) {
   if (screen !== 'story' && storyIsActive()) {
     document.getElementById('story-quit').click(); // leaving mid-stage: stop
   }
-  if ((screen === 'runs' || screen === 'play') && !playUnlocked()) {
-    renderGate();
-    screen = 'gate';
-  }
   document.querySelectorAll('.screen').forEach(s => s.classList.add('hidden'));
   document.getElementById('screen-' + screen).classList.remove('hidden');
   document.body.dataset.screen = screen;
-  const section = screen === 'play' || screen === 'gate' ? 'runs' : screen;
+  const section = screen === 'play' ? 'runs' : screen;
   document.querySelectorAll('#main-nav [data-goto]').forEach(b => {
     if (b.dataset.goto === section) b.setAttribute('aria-current', 'page');
     else b.removeAttribute('aria-current');

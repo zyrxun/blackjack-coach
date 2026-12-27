@@ -1,7 +1,7 @@
 // story.js — Story Mode: a crew of card counters trains you to beat the Moon Table.
 // Scene -> what to know -> challenge -> stars -> next stage unlocks.
 import {
-  STAGES, CHAPTERS, CAST, PROLOGUE, PLAY_GATE, starsFor, makeCountSequence, choiceSet, dealScenario,
+  STAGES, CHAPTERS, CAST, PROLOGUE, starsFor, makeCountSequence, choiceSet, dealScenario,
   trueCountAnswer, makeTrueCount, betAnswer, makeBet, UNIT_CHOICES, makeTray, makeInsurance,
   makeDeviation, makeShoeRounds, expectedPlay,
 } from '../engine/curriculum.js';
@@ -44,9 +44,6 @@ window.__storyDbg = () => session && {
 
 export function storyComplete() {
   return STAGES.every(s => starsSaved(s.id) >= 1);
-}
-export function chartPassed() {
-  return starsSaved(PLAY_GATE) >= 1;
 }
 
 function onKey(e) {
@@ -461,7 +458,7 @@ function finish() {
     speech(CAST[who], line),
     ...(finale ? [speech(CAST.kohaku, 'You did it! Did you see her face?'), speech(CAST.yoru, 'The count was clean the whole way.'),
       speech(CAST.akane, 'Now do it with a real bankroll. Ask the Bankroll Lab how big it should be first.')] : []),
-    first && s.stage.id === PLAY_GATE ? el('p', { class: 'unlock-note' }, '🃏 Play is unlocked. Try your chart on a real table any time.') : null,
+    first && s.stage.id === 'chart-boss' ? el('p', { class: 'next-note' }, '🃏 That is the whole chart. Try it on a real table in Play.') : null,
     s.missed.length ? el('table', { class: 'stats' },
       el('tr', {}, el('th', {}, 'Missed'), el('th', {}, 'Right answer')),
       ...s.missed.slice(0, 8).map(m => el('tr', {}, el('td', {}, m.label), el('td', {}, m.expected)))) : null,
