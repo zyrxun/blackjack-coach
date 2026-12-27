@@ -36,3 +36,14 @@ test('same seed -> same order', () => {
     assert.deepEqual(a.deal(), b.deal());
   }
 });
+
+test('shuffle returns the dealt cards to the shoe', () => {
+  const s = new Shoe(6, 0.75, mulberry32(4));
+  for (let shoe = 0; shoe < 3; shoe++) {
+    while (!s.needsShuffle) s.deal();
+    s.shuffle();
+    assert.equal(s.cardsRemaining, 312);
+    assert.equal(s.cutIndex, 78);
+    assert.equal(s.cards.filter(c => c.rank === 'A').length, 24);
+  }
+});

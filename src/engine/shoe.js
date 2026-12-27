@@ -10,15 +10,16 @@ export class Shoe {
   }
 
   reset() {
+    this.shuffle();
+  }
+
+  // every shuffle returns the dealt cards first, so the shoe is always full
+  shuffle() {
     this.cards = [];
     for (let d = 0; d < this.numDecks; d++)
       for (const s of SUITS)
         for (const r of RANKS)
           this.cards.push({ rank: r, suit: s });
-    this.shuffle();
-  }
-
-  shuffle() {
     for (let i = this.cards.length - 1; i > 0; i--) {
       const j = Math.floor(this.rng() * (i + 1));
       [this.cards[i], this.cards[j]] = [this.cards[j], this.cards[i]];
