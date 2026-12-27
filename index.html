@@ -12,7 +12,7 @@
 <link rel="icon" type="image/png" href="icons/icon-192.png?v=2">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=2">
 <link rel="manifest" href="manifest.webmanifest?v=2">
-<link rel="stylesheet" href="src/styles.css?v=7">
+<link rel="stylesheet" href="src/styles.css?v=8">
 </head>
 <body>
 <header class="topbar">
@@ -50,7 +50,7 @@
       <p class="tagline">Train with the crew, learn the count, and beat the Moon Table.</p>
       <nav class="menu-grid" aria-label="Main menu">
         <button class="menu-btn feature" data-goto="story"><span class="big" aria-hidden="true">📖</span><span class="menu-name">Story Mode</span><small id="menu-story-note">From first hand to card counter</small></button>
-        <button class="menu-btn feature" data-goto="runs"><span class="big" aria-hidden="true">🃏</span><span class="menu-name">Play</span><small id="menu-play-note">Your players · persistent bankrolls</small></button>
+        <button class="menu-btn feature" data-goto="runs"><span class="big" aria-hidden="true">🃏</span><span class="menu-name">Play</span><small>Your players · persistent bankrolls</small></button>
         <button class="menu-btn" data-goto="trainer"><span class="big" aria-hidden="true">🎯</span><span class="menu-name">Perfect Strategy</span><small>The right play for every hand</small></button>
         <button class="menu-btn" data-goto="drill"><span class="big" aria-hidden="true">⚡</span><span class="menu-name">Count Drill</span><small>Get to 30 seconds a deck</small></button>
         <button class="menu-btn" data-goto="lessons"><span class="big" aria-hidden="true">🎓</span><span class="menu-name">Lessons</span><small>How counting works, step by step</small></button>
@@ -267,18 +267,6 @@
     <div id="story-summary" class="panel hidden"></div>
   </section>
 
-  <section id="screen-gate" class="screen hidden">
-    <div class="panel gate-panel">
-      <div class="panel-title">🔒 The tables are earned here</div>
-      <p style="color:var(--muted);margin:8px 0 14px">Learn the whole chart first. Pass the first two chapters of Story Mode and the tables open for good.</p>
-      <div id="gate-progress"></div>
-      <div style="display:flex;gap:10px;justify-content:center;margin-top:16px">
-        <button class="btn primary" data-goto="story">📖 Story Mode</button>
-        <button class="btn" data-goto="lessons">🎓 Lessons</button>
-      </div>
-    </div>
-  </section>
-
   <section id="screen-lab" class="screen hidden">
     <div class="panel config-panel">
       <div class="panel-title">🧮 Bankroll Lab</div>
@@ -345,7 +333,7 @@
 </main>
 
 <div id="modal" class="modal hidden"><div id="modal-box" class="modal-box" role="dialog" aria-modal="true"></div></div>
-<script type="module" src="src/ui/app.js"></script>
+<script type="module" src="src/ui/app.js?v=2"></script>
 <script>
   // install as app (iOS home screen / Android install prompt)
   if ('serviceWorker' in navigator) {

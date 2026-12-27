@@ -19,6 +19,7 @@ drills, not full table rounds (splits/doubles graded per-hand, no shoe).
 Play gated behind 6 lessons + full story path (screen-gate). Added Bankroll
 Lab (engine/lab.js + ui/lab.js): CVCX-lite MC comparing fixed-unit vs
 roll-scaled sizing (EV/h, RoR, time-to-double) on seeded shoes.
+2026-12-27: Play gate removed. The tables are open from the first visit.
 
 ## Gamification phase (added later same day, COMPLETE)
 

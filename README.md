@@ -32,9 +32,9 @@ maths, including that the engine still matches the measured edge table.
 - **Story Mode**: a crew of card counters trains you over 19 stages in five
   chapters, then you take on the Moon Table. Each stage explains a few plays,
   tests exactly those, and brings back the hands you missed.
-- **Play**: a six-deck table with a bankroll that lasts between sessions. Opens
-  after Story chapters 1 and 2. Grades your plays and your bet sizes against the
-  count, can hide the count and quiz you on it, and can seat one or two other
+- **Play**: a six-deck table with a bankroll that lasts between sessions.
+  Open from the start. Grades your plays and your bet sizes against the count,
+  can hide the count and quiz you on it, and can seat one or two other
   players so there are more cards to count.
   Reika, a pixel-art dealer, tosses out the cards and reacts to how each hand ends.
 - **Lessons**: eight lessons from the table layout to playing in a real casino,
