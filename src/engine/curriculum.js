@@ -182,6 +182,7 @@ export const STAGES = [
       'Face cards are worth 10. An ace is worth 1 or 11, whichever helps you.',
       'Hard 8 or less: always hit. No card can bust you.',
       'Hard 17 or more: always stand. At least 9 of the 13 ranks would bust you.',
+      'Everything from 9 to 16 depends on the dealer’s card too. None of those come up yet. You will learn them one group at a time.',
     ],
     challenge: { kind: 'hands', count: 8, surrender: false, filter: { anyOf: [{ kind: 'hard', total: [5, 8] }, { kind: 'hard', total: [17, 20] }] } },
     outro: ['kohaku', 'See? Half the hands you will ever get play themselves. Now the other half.'],

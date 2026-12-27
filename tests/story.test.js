@@ -98,3 +98,12 @@ test('the Moon Table keeps one honest shoe', () => {
 test('stars thresholds', () => {
   assert.deepEqual([0, 74, 75, 84, 85, 94, 95, 100].map(starsFor), [0, 0, 1, 1, 2, 2, 3, 3]);
 });
+
+test('stage 1 never deals a hand that depends on the dealer card', () => {
+  const rng = mulberry32(21), { filter } = STAGES[0].challenge;
+  for (let i = 0; i < 1000; i++) {
+    const s = dealScenario(filter, rng), { total } = handValue(s.cards);
+    assert.ok(total <= 8 || total >= 17, `dealt ${total}`);
+    assert.equal(expectedPlay(s, null, { surrender: false }).action, total <= 8 ? 'H' : 'S');
+  }
+});
