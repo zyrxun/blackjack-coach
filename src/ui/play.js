@@ -366,6 +366,7 @@ function rank(acc, decisions) {
 }
 
 function renderHud() {
+  document.querySelector('.dealer-area').classList.toggle('solo', !state.settings.dealer); // solo = cards only
   const hud = document.getElementById('play-hud');
   const acc = run.decisions ? Math.round(100 * run.correct / run.decisions) : 100;
   const peak = (run.history || []).reduce((m, h) => Math.max(m, h.b), run.bankroll);
@@ -388,6 +389,7 @@ function renderHud() {
     <button class="hud-btn ${state.settings.feedback ? '' : 'off'}" id="hud-feedback" title="Instant feedback" aria-label="Instant feedback" aria-pressed="${state.settings.feedback}">🎯</button>
     <button class="hud-btn ${state.settings.others ? '' : 'off'}" id="hud-others" title="Other players at the table" aria-label="Other players at the table: ${state.settings.others}">👥${state.settings.others || ''}</button>
     <button class="hud-btn ${state.settings.sound ? '' : 'off'}" id="hud-sound" title="Sound" aria-label="Sound" aria-pressed="${state.settings.sound}">🔊</button>
+    <button class="hud-btn ${state.settings.dealer ? '' : 'off'}" id="hud-dealer" title="Show the dealer" aria-label="Show the dealer" aria-pressed="${state.settings.dealer}">🎴</button>
     <button class="hud-btn" id="hud-glossary" title="What do these words mean?" aria-label="What do these words mean?">📖</button>
     <button class="hud-btn" id="hud-cash" title="Cash out and end the run" aria-label="Cash out and end the run">💵</button>
     </div>`;
@@ -406,6 +408,11 @@ function renderHud() {
     renderBanner('', '👥', state.settings.others
       ? `${SEATS.slice(0, state.settings.others).map(s => s.name).join(' and ')} will join from the next round. Count their cards too.`
       : 'You will be alone at the table from the next round.', '');
+  });
+  document.getElementById('hud-dealer').addEventListener('click', () => {
+    state.settings.dealer = !state.settings.dealer;
+    save(state);
+    renderHud();
   });
   document.getElementById('hud-glossary').addEventListener('click', () => openGlossary());
   document.getElementById('hud-sound').addEventListener('click', () => {
