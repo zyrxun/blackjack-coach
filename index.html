@@ -12,7 +12,7 @@
 <link rel="icon" type="image/png" href="icons/icon-192.png?v=2">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=2">
 <link rel="manifest" href="manifest.webmanifest?v=2">
-<link rel="stylesheet" href="src/styles.css?v=9">
+<link rel="stylesheet" href="src/styles.css?v=10">
 </head>
 <body>
 <header class="topbar">
@@ -131,6 +131,7 @@
         <div class="panel-title">Hi-Lo count <button id="play-count-toggle" class="btn tiny">show/hide</button></div>
         <div id="play-count" class="count-grid"></div>
       </div>
+      <div id="play-review" class="panel review-panel"></div>
     </div>
   </section>
 
@@ -313,7 +314,7 @@
             <option value="classic">🌙 Classic Dark</option>
           </select>
         </label>
-        <label><input type="checkbox" id="set-feedback" checked> Instant feedback after every move</label>
+        <label><input type="checkbox" id="set-feedback" checked> Show the correct move after each of mine</label>
         <label><input type="checkbox" id="set-count" checked> Show count while playing</label>
         <label>Coach at the table
           <select id="set-coach"><option value="ask">Let me decide first</option><option value="show">Always show the answer</option><option value="off">Off</option></select>

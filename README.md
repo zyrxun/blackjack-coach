@@ -33,9 +33,10 @@ maths, including that the engine still matches the measured edge table.
   chapters, then you take on the Moon Table. Each stage explains a few plays,
   tests exactly those, and brings back the hands you missed.
 - **Play**: a six-deck table with a bankroll that lasts between sessions.
-  Open from the start. Grades your plays and your bet sizes against the count,
-  can hide the count and quiz you on it, and can seat one or two other
-  players so there are more cards to count.
+  Open from the start. After each move it shows the correct one and why, and
+  keeps the list beside the table until the next deal. It checks your bet
+  sizes against the count, can hide the count and quiz you on it, and can seat
+  one or two other players so there are more cards to count.
   Four pixel-art dealers (Reika, Homura, Shion and Kiara) take turns, deal the
   cards and react to how each hand ends. A golden dragon circles the table. You
   can pick one dealer, or switch the dealers, dragon and effects off in Settings.

@@ -2,9 +2,9 @@
 import { Table } from '../engine/blackjack.js';
 import { handValue } from '../engine/hand.js';
 import { withDeviations, basicStrategy, insuranceDeviation, betSpread, ACTION_NAMES } from '../engine/strategy.js';
-import { evaluatePlays, rankOdds } from '../engine/ev.js';
 import { cardNode, el, showModal, hideModal, fmtMoney, signed } from './cards.js';
 import { whyText, deviationText } from './explain.js';
+import { reviewMove, reviewInsurance, reviewList, moveTag, moveToast } from './review.js';
 import { save } from './store.js';
 import { sfx, setSoundEnabled } from './sound.js';
 import { openGlossary } from './glossary.js';
@@ -36,6 +36,7 @@ let roundSeq = 0;
 let settleFxSeq = -1;
 let lastBankroll = null;    // for the HUD bankroll bump
 let hintShown = false;      // coach answer revealed for the current decision
+let moves = [];             // this round's moves, each judged, kept until the next deal
 let roundsSinceCheck = 0;
 
 const SEATS = [{ name: 'Kohaku', art: 'JD' }, { name: 'Yoru', art: 'QS' }];
@@ -86,7 +87,7 @@ export function initPlay(stateRef, goto) {
     else if (k === 'n' && table?.round?.phase === 'insurance') resolveInsurance(false);
     else if (e.key === 'Enter' && table?.round?.phase === 'settle') {
       if (!$('modal').classList.contains('hidden')) return;
-      if (e.target.matches?.('button:focus-visible')) return; // let the focused button act
+      if (e.target.matches?.('button:focus-visible, summary:focus-visible')) return; // let the focused button act
       e.preventDefault();
       nextRound();
     }
@@ -159,6 +160,8 @@ function startRun(id) {
   shownTotals = {};
   pending = null;
   roundSeq++;
+  hideBanner();
+  clearMoves();
   gotoFn('play');
   changeDealer(false);
   renderAll();
@@ -211,9 +214,13 @@ function dealRound() {
   save(state);
   sfx('chip');
   hideBanner();
+  clearMoves();
   setMessage('');
   dealerReact(table.round.phase === 'insurance' ? 'ask' : 'deal');
-  if (betNote && state.settings.feedback) renderBanner('bad', '💰', betNote, '');
+  if (betNote && state.settings.feedback) {
+    renderBanner('bad move', '💰', `<b>${betNote.title}</b>. ${betNote.why}`);
+    addMove({ ok: false, ...betNote });
+  }
   if (grade !== null && state.settings.shuffleQuiz) askCountCheck('Shuffle! What was the running count?', grade);
   renderAll();
 }
@@ -225,14 +232,18 @@ function gradeBet(bet, tc) {
   const high = tc <= 1 && bet > table.rules.minBet * 2;
   run.bets = (run.bets || 0) + 1;
   if (!low && !high) { run.betsRight = (run.betsRight || 0) + 1; return null; }
-  return low ? `Bet too small. At true count ${signed(tc)} you have the edge: the ramp says ${fmtMoney(want)}.`
-    : `Bet too big. At true count ${signed(tc)} there is little or no edge to bet on: the ramp says ${fmtMoney(want)}.`;
+  return {
+    spot: `You bet ${fmtMoney(bet)}`,
+    title: `Bet too ${low ? 'small' : 'big'}. Correct bet: ${fmtMoney(want)}`,
+    why: low ? `At true count ${signed(tc)} you have the edge, so bet more.` : `At true count ${signed(tc)} there is little or no edge to bet on.`,
+  };
 }
 
 function snapshot() {
   const r = table.round;
   const h = r.hands[r.active];
   return {
+    hand: h,
     cards: h.cards.slice(),
     up: r.dealer[0].card,
     allowed: table.availableActions(r.active).slice(),
@@ -250,7 +261,7 @@ function doAction(action) {
   hintShown = false;
   if (action !== 'H') sfx(action === 'D' || action === 'P' ? 'chip' : 'flip');
   run.bankroll = table.bankroll;
-  if (state.settings.feedback) gradeDecision(pre, action);
+  if (state.settings.feedback) grade({ hand: pre.hand, ...reviewMove(pre, action) });
   save(state);
   renderAll();
 }
@@ -262,95 +273,77 @@ function resolveInsurance(take) {
   hintShown = false;
   table.resolveInsurance(take);
   run.bankroll = table.bankroll;
-  if (state.settings.feedback) gradeInsurance(tc, take, bet);
+  if (state.settings.feedback) grade(reviewInsurance(tc, take, bet));
   save(state);
   renderAll();
 }
 
-// ---------- decision grading ----------
-function gradeDecision(pre, action) {
-  const opts = {
-    canDouble: pre.allowed.includes('D'),
-    canSplit: pre.allowed.includes('P'),
-    canSurrender: pre.allowed.includes('R'),
-  };
-  const rec = withDeviations(pre.cards, pre.up, pre.tc, opts);
-  let expected = rec.action;
-  if (!pre.allowed.includes(expected)) expected = basicStrategy(pre.cards, pre.up, opts);
-  const correct = action === expected;
-
-  // half a point up, because the true count was rounded down
-  const evs = evaluatePlays({ cards: pre.cards, dealerUp: pre.up, trueCount: pre.tc + 0.5, h17: pre.rules.hitSoft17, actions: pre.allowed });
-  const cost = correct ? 0 : Math.max(0, evs[expected] - evs[action]) * pre.bet;
-
+// ---------- reviewing your moves ----------
+function grade(m) {
   run.decisions++;
-  if (correct) {
+  if (m.ok) {
     run.correct++;
     run.streak++;
     run.bestStreak = Math.max(run.bestStreak, run.streak);
     run.points += 10 + run.streak * 2;
-    if (run.streak >= 3) sfx('streak'); else sfx('correct');
+    sfx(run.streak >= 3 ? 'streak' : 'correct');
   } else {
     run.streak = 0;
-    run.evLostUsd += cost;
+    run.evLostUsd += m.cost;
     sfx('wrong');
   }
-  const basic = basicStrategy(pre.cards, pre.up, opts);
-  const why = rec.deviation ? deviationText(rec.deviation, expected, basic, pre.tc) : whyText({ cards: pre.cards, dealerUp: pre.up }, expected);
-  showBanner({ correct, deviation: rec.deviation, action, expected, evs, cost, why });
+  addMove(m);
+  showBanner(`${m.ok ? 'ok' : 'bad'} move${m.star ? ' dev' : ''}`, moveToast(m));
 }
 
-function gradeInsurance(tc, take, bet) {
-  const ev = 3 * rankOdds(tc + 0.5)[10] - 1; // per $1 of insurance, judged on what the count can tell you
-  const right = insuranceDeviation(tc);
-  const correct = take === right;
-  const cost = correct ? 0 : Math.abs(ev) * (bet / 2);
-  run.decisions++;
-  if (correct) {
-    run.correct++;
-    run.streak++;
-    run.bestStreak = Math.max(run.bestStreak, run.streak);
-    run.points += 10 + run.streak * 2;
-    sfx('correct');
-  } else {
-    run.streak = 0;
-    run.evLostUsd += cost;
-    sfx('wrong');
-  }
-  const why = right ? `True count is ${signed(tc)}. At +3 or more there are enough tens left, so take it.`
-    : `True count is ${signed(tc)}. Below +3 there are not enough tens left, so say no.`;
-  showBannerRaw(correct, take ? 'Insurance taken' : 'Insurance declined', why, cost);
+function addMove(m) {
+  moves.push({ ...m, fresh: true });
+  renderReview();
 }
 
-function showBanner({ correct, deviation, action, expected, evs, cost, why }) {
-  const icon = correct ? (deviation ? '⭐' : '✓') : '✗';
-  const main = correct ? `<b>${ACTION_NAMES[action]}</b> is right. ${deviation ? why : ''}`
-    : `<b>${ACTION_NAMES[expected]}</b>, not ${ACTION_NAMES[action].toLowerCase()}. ${why}`;
-  const evStr = Object.entries(evs).sort((x, y) => y[1] - x[1])
-    .map(([a, v]) => `${ACTION_NAMES[a]} ${v >= 0 ? '+' : '−'}${Math.abs(v).toFixed(2)}`)
-    .join(' · ');
-  const costStr = cost > 0.005 ? `<span class="fb-cost">cost about ${fmtMoney(Math.round(cost * 100) / 100)}</span>` : '';
-  renderBanner(correct ? 'ok' : 'bad', icon, main, `<span title="Average result per unit bet">${evStr}</span>${costStr ? '<br>' + costStr : ''}`);
-  if (deviation) document.getElementById('play-feedback').classList.add('dev');
+function clearMoves() {
+  moves = [];
+  renderReview();
 }
 
-function showBannerRaw(correct, title, why, cost) {
-  const costStr = cost > 0.005 ? `<span class="fb-cost">cost about ${fmtMoney(Math.round(cost * 100) / 100)}</span>` : '';
-  renderBanner(correct ? 'ok' : 'bad', correct ? '✓' : '✗', `<b>${title}</b> — ${why}`, costStr);
+function renderReview() {
+  const box = document.getElementById('play-review');
+  if (!state.settings.feedback) {
+    box.replaceChildren(el('div', { class: 'panel-title' }, 'Your moves'),
+      el('span', {}, 'Your moves are not being checked. '), el('button', { class: 'btn small', onclick: toggleReview }, 'Check my moves'));
+  } else if (!moves.length) {
+    box.replaceChildren(el('div', { class: 'panel-title' }, 'Your moves'), el('p', { class: 'move-empty' }, 'After each move, the correct one shows here.'));
+  } else box.replaceChildren(...reviewList(moves));
 }
 
-function renderBanner(cls, icon, mainHtml, evHtml) {
+function toggleReview() {
+  state.settings.feedback = !state.settings.feedback;
+  save(state);
+  if (!state.settings.feedback) moves = [];
+  renderAll();
+  renderReview();
+  renderBanner('', '🎯', state.settings.feedback ? 'Your moves are checked again. After each one you will see the correct move.' : 'Your moves are no longer checked. Tap 🎯 to turn it back on.');
+}
+
+function renderBanner(cls, icon, html) {
+  const main = el('span', { class: 'fb-main' });
+  main.innerHTML = html;
+  showBanner(cls, [el('span', { class: 'fb-icon' }, icon), main]);
+}
+
+// a note at the top of the screen. Wide screens show judged moves beside the table instead.
+function showBanner(cls, parts) {
   const b = document.getElementById('play-feedback');
   b.className = `fb-banner ${cls}`;
-  b.innerHTML = `<span class="fb-icon">${icon}</span><span class="fb-main">${mainHtml}</span><span class="fb-ev">${evHtml || ''}</span>`;
+  b.replaceChildren(...parts);
   clearTimeout(bannerTimer);
-  bannerTimer = setTimeout(hideBanner, cls === 'bad' ? 12000 : 6000);
+  bannerTimer = setTimeout(hideBanner, cls.startsWith('bad') ? 12000 : 6000);
 }
 
 function hideBanner() {
   const b = document.getElementById('play-feedback');
   b.classList.add('hidden');
-  b.classList.remove('ok', 'bad', 'dev');
+  b.classList.remove('ok', 'bad', 'dev', 'move');
 }
 
 // ---------- HUD ----------
@@ -385,7 +378,7 @@ function renderHud() {
     <div class="hud-box"><span class="v">${run.points}</span><span class="k">pts · ${rank(acc, run.decisions)}</span></div>
     </div>
     <div class="hud-tools">
-    <button class="hud-btn ${state.settings.feedback ? '' : 'off'}" id="hud-feedback" title="Instant feedback" aria-label="Instant feedback" aria-pressed="${state.settings.feedback}">🎯</button>
+    <button class="hud-btn ${state.settings.feedback ? '' : 'off'}" id="hud-feedback" title="Check my moves" aria-label="Check my moves" aria-pressed="${state.settings.feedback}">🎯</button>
     <button class="hud-btn ${state.settings.others ? '' : 'off'}" id="hud-others" title="Other players at the table" aria-label="Other players at the table: ${state.settings.others}">👥${state.settings.others || ''}</button>
     <button class="hud-btn ${state.settings.sound ? '' : 'off'}" id="hud-sound" title="Sound" aria-label="Sound" aria-pressed="${state.settings.sound}">🔊</button>
     <button class="hud-btn ${state.settings.dealer ? '' : 'off'}" id="hud-dealer" title="Choose your dealer" aria-label="Choose your dealer">🎴</button>
@@ -394,11 +387,7 @@ function renderHud() {
     </div>`;
   hud.querySelector('.hud-stats').scrollLeft = scrolled;
   if (focusId) document.getElementById(focusId)?.focus();
-  document.getElementById('hud-feedback').addEventListener('click', () => {
-    state.settings.feedback = !state.settings.feedback;
-    save(state);
-    renderHud();
-  });
+  document.getElementById('hud-feedback').addEventListener('click', toggleReview);
   document.getElementById('hud-others').addEventListener('click', () => {
     state.settings.others = (state.settings.others + 1) % (SEATS.length + 1);
     table.rules.others = state.settings.others;
@@ -406,7 +395,7 @@ function renderHud() {
     renderHud();
     renderBanner('', '👥', state.settings.others
       ? `${SEATS.slice(0, state.settings.others).map(s => s.name).join(' and ')} will join from the next round. Count their cards too.`
-      : 'You will be alone at the table from the next round.', '');
+      : 'You will be alone at the table from the next round.');
   });
   document.getElementById('hud-dealer').addEventListener('click', pickDealer);
   document.getElementById('hud-glossary').addEventListener('click', () => openGlossary());
@@ -569,9 +558,10 @@ function renderAll() {
     const text = totalText(h.cards);
     const total = el('span', { class: `hand-total${shownTotals[i] ? '' : ' waiting'}` }, shownTotals[i] || text);
     const result = el('span', {});
+    const move = moves.findLast(m => m.hand === h);
     const handEl = el('div', { class: `player-hand ${i === r.active && r.phase === 'player' ? 'active' : ''}` },
       el('div', { class: 'cards-row' }, ...h.cards.map((c, ci) => place(c, true, ci * 10 + 5 + i))),
-      el('div', { class: 'hand-meta' }, total, el('span', { class: 'hand-bet' }, fmtMoney(h.bet)), result),
+      el('div', { class: 'hand-meta' }, move ? moveTag(move) : null, total, el('span', { class: 'hand-bet' }, fmtMoney(h.bet)), result),
       el('div', { class: 'chip-stack' }, ...Array.from({ length: chipsFor(h.bet) }, (_, c) => {
         const coin = el('div', { class: 'chip-coin' });
         coin.style.background = chipColor(c);
@@ -591,6 +581,7 @@ function renderAll() {
     return handEl;
   });
   $('play-hands').replaceChildren(...handEls);
+  moves.forEach(m => { m.fresh = false; });
 
   // the dealer's own draws come last; in a new round their two cards are dealt along with yours
   dealt.sort((a, b) => a[0] - b[0]);

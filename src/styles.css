@@ -369,21 +369,33 @@ main { padding: 18px; max-width: 1400px; margin: 0 auto; overflow-x: clip; } /* 
 /* play screen: table beside the coach on wide screens, one column below that */
 #screen-play {
   display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr);
-  grid-template-areas: "top" "felt" "bar" "feedback" "side";
+  grid-template-areas: "top" "felt" "bar" "side";
 }
 .play-top { grid-area: top; display: flex; gap: 10px; align-items: stretch; }
 #screen-play .table-felt { grid-area: felt; }
 #screen-play .control-bar { grid-area: bar; margin-top: 0; }
-.feedback-slot { grid-area: feedback; min-height: 62px; } /* reserved, so grading a move never shifts the buttons */
+/* notes show over the header, so they are seen on any screen height and move nothing */
+.feedback-slot { position: fixed; inset: calc(6px + env(safe-area-inset-top)) 8px auto; z-index: 45; pointer-events: none; }
+.feedback-slot .fb-banner { max-width: 640px; margin: 0 auto; box-shadow: 0 8px 24px rgba(0,0,0,0.35); }
 #screen-play .side-panel { grid-area: side; }
 @media (min-width: 1000px) {
   #screen-play {
-    grid-template-columns: minmax(0, 1fr) clamp(236px, 22vw, 290px); grid-template-rows: auto 1fr auto auto;
-    grid-template-areas: "top top" "felt side" "bar side" "feedback side";
+    grid-template-columns: minmax(0, 1fr) clamp(236px, 22vw, 290px); grid-template-rows: auto 1fr auto;
+    grid-template-areas: "top top" "felt side" "bar side";
     min-height: calc(100vh - 94px);
   }
-  #screen-play .side-panel { grid-template-columns: 1fr; align-content: start; }
+  /* as tall as the table and no taller: a long review scrolls instead of stretching the felt */
+  #screen-play .side-panel { display: flex; flex-direction: column; height: 0; min-height: 100%; }
+  #screen-play .side-panel > * { flex: none; }
+  #screen-play .review-panel { flex: 0 1 auto; min-height: 0; overflow-y: auto; }
   #screen-play .count-grid { grid-template-columns: 1fr 1fr; }
+  #screen-play .count-panel { order: -1; } /* above the parts that grow, so the count never moves */
+  .coach-panel { position: relative; }
+  .coach-panel .panel-title { min-height: 34px; margin-bottom: 4px; display: flex; align-items: center; }
+  .coach-text { min-height: 0; }
+  .coach-text .btn { position: absolute; top: 14px; right: 20px; padding: 3px 11px; min-height: 32px; font-size: 0.78em; } /* beside the title, to leave room for your moves */
+  .coach-text .btn::after { content: ''; position: absolute; inset: -6px; }
+  .fb-banner.move { position: absolute; width: 1px; min-height: 0; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); } /* already shown beside the table; still read out */
 }
 
 /* felt table */
@@ -419,7 +431,7 @@ main { padding: 18px; max-width: 1400px; margin: 0 auto; overflow-x: clip; } /* 
 .player-hand .cards-row { grid-column: 1 / -1; }
 .player-hand.active { border-color: var(--hand-active-edge); background: var(--hand-active-bg); }
 .hand-meta {
-  grid-column: 2; margin-top: 8px; font-size: 0.9em; font-weight: 700;
+  position: relative; grid-column: 2; margin-top: 8px; font-size: 0.9em; font-weight: 700;
   display: flex; gap: 8px; padding: 3px 11px; border-radius: 12px;
   background: var(--badge-bg); color: #fff; font-variant-numeric: tabular-nums;
 }
@@ -533,6 +545,32 @@ main { padding: 18px; max-width: 1400px; margin: 0 auto; overflow-x: clip; } /* 
 .coach-text { min-height: 42px; font-size: 0.95em; line-height: 1.45; }
 .coach-text .dev { color: var(--gold-text); font-weight: 700; }
 .coach-text .why { color: var(--muted); }
+
+/* looking back at your moves */
+.review-panel { grid-column: 1 / -1; line-height: 1.45; font-size: 0.95em; }
+.review-panel:empty { display: none; }
+.move-tally { float: right; color: var(--muted); letter-spacing: 0; text-transform: none; font-weight: 600; }
+.move-empty { margin: 0; color: var(--muted); }
+.move { border: 1px solid var(--good); background: var(--fb-ok-bg); border-radius: 12px; padding: 8px 12px; margin-top: 8px; }
+.move.bad { border-color: var(--bad); background: var(--fb-bad-bg); }
+.move summary { display: flex; gap: 10px; align-items: center; cursor: pointer; list-style: none; }
+.move summary::-webkit-details-marker { display: none; }
+.move summary::after { content: '▾'; margin-left: auto; color: var(--muted); }
+.move[open] summary::after { content: '▴'; }
+.move summary small { display: block; color: var(--muted); }
+.move-icon { font-size: 1.4em; font-weight: 800; color: var(--good); }
+.move.bad .move-icon { color: var(--bad); }
+.move p { margin: 6px 0 0; }
+.move .fb-cost { color: var(--gold-text); font-weight: 700; }
+.move-odds { color: var(--muted); font-size: 0.85em; }
+.move-odds span { white-space: nowrap; }
+.move-tag { /* sits over the bottom edge of the cards, clear of their numbers */
+  position: absolute; left: 50%; bottom: calc(100% + 1px); transform: translateX(-50%); z-index: 2; white-space: nowrap;
+  padding: 3px 12px; border-radius: 12px; border: 2px solid var(--good); background: var(--fb-ok-bg); color: var(--text); box-shadow: 0 3px 8px rgba(0,0,0,0.35);
+}
+.move-tag.bad { border-color: var(--bad); background: var(--fb-bad-bg); }
+.move-tag.fresh { animation: tagIn 0.3s ease-out; }
+@keyframes tagIn { from { transform: translateX(-50%) scale(0.5); opacity: 0; } }
 .count-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; text-align: center; }
 .count-grid .stat b { display: block; font-size: 1.5em; font-variant-numeric: tabular-nums; }
 .count-grid .stat b.good { color: var(--good); }
@@ -677,7 +715,7 @@ table.stats th { color: var(--muted); font-weight: 600; }
 /* feedback banner */
 .fb-banner {
   border-radius: 12px; padding: 10px 18px; font-weight: 600;
-  display: flex; gap: 12px; align-items: center; min-height: 48px;
+  display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; min-height: 48px;
   animation: bannerIn 0.28s ease-out;
   border: 1px solid var(--panel-edge); background: var(--panel); color: var(--text);
 }
@@ -685,8 +723,7 @@ table.stats th { color: var(--muted); font-weight: 600; }
 .fb-banner.bad { border-color: var(--bad); background: var(--fb-bad-bg); }
 .fb-banner .fb-icon { font-size: 1.6em; }
 .fb-banner .fb-main { flex: 1; line-height: 1.45; font-size: 0.95em; }
-.fb-banner .fb-ev { font-family: ui-monospace, monospace; font-size: 0.8em; color: var(--muted); text-align: right; }
-.fb-banner .fb-cost { color: var(--gold-text); font-weight: 800; }
+.fb-banner .fb-cost { flex: 1 0 100%; color: var(--gold-text); font-weight: 700; font-size: 0.85em; }
 .fb-banner.dev { border-color: var(--gold); }
 @keyframes bannerIn { from { transform: translateY(-8px); opacity: 0; } to { transform: none; opacity: 1; } }
 
@@ -991,6 +1028,7 @@ body[data-cardart="anime"] .card .face.back { background: url("assets/anime/back
   main { padding: 12px 12px calc(var(--tabbar-h) + 16px); }
   .panel { padding: 14px; }
   .side-panel, .stats-tables { grid-template-columns: 1fr; }
+  #screen-play .count-panel { order: 1; } /* the count is in the header too, so your moves come first */
   .card .corner { font-size: 0.95em; top: 4px; left: 5px; }
   .card .corner.br { right: 5px; bottom: 4px; }
 
@@ -1038,6 +1076,7 @@ body[data-cardart="anime"] .card .face.back { background: url("assets/anime/back
   .table-felt .cards-row:has(.card:nth-child(4)) .card + .card { margin-left: calc(var(--card-w) * -0.55); }
   .hands-row { gap: 6px; }
   .hands-row:has(.player-hand:nth-child(2)) .card + .card { margin-left: calc(var(--card-w) * -0.6); }
+  .hands-row:has(.player-hand:nth-child(2)) .move-tag-text { display: none; } /* no room beside a split hand */
 
   /* controls stay in thumb reach while the page scrolls */
   .control-bar {
@@ -1058,10 +1097,7 @@ body[data-cardart="anime"] .card .face.back { background: url("assets/anime/back
   .bet-buttons .btn { flex: 1; padding: 6px 8px; white-space: nowrap; }
   .bet-buttons #play-deal { flex: 1.4; }
 
-  /* grading shows as a toast over the header, so it is seen on any phone height and moves nothing */
-  .feedback-slot { min-height: 0; position: fixed; inset: calc(6px + env(safe-area-inset-top)) 8px auto; z-index: 45; pointer-events: none; }
-  .fb-banner { padding: 10px 14px; box-shadow: 0 8px 24px rgba(0,0,0,0.35); flex-wrap: wrap; gap: 4px 10px; }
-  .fb-banner .fb-ev { flex: 1 0 100%; text-align: left; font-size: 0.76em; }
+  .fb-banner { padding: 10px 14px; gap: 4px 10px; }
 
   .config-row > label { flex: 1 1 40%; }
   .config-row > .btn { flex: 1 1 100%; }
