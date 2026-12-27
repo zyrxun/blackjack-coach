@@ -23,6 +23,10 @@ roll-scaled sizing (EV/h, RoR, time-to-double) on seeded shoes.
 2026-12-27: Table effects. Cards are dealt one at a time (src/ui/deal.js), a
   golden dragon circles the table (dragon.js), sparks, chips and a blackjack
   cut-in (fx.js), and four dealers who take turns (dealer.js).
+2026-12-27: Play with friends, up to 7 at a table (engine/room.js, ui/net.js,
+  ui/friends.js). Each browser replays one list of events from a Firebase
+  database, so there is no host and anyone can leave. The Firebase SDK is in
+  src/vendor and loads only for this.
 
 ## Gamification phase (added later same day, COMPLETE)
 

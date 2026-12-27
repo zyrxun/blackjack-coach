@@ -1,5 +1,6 @@
 // app.js — screen router, settings UI, stats UI, bootstrap
 import { initPlay, enterRuns } from './play.js';
+import { initFriends, enterFriends, leaveFriends, friendsCard, invited } from './friends.js';
 import { initDrill, enterDrill, drillIsActive } from './drill.js';
 import { initLessons, enterLessons } from './lessons.js';
 import { initTrainer, trainerIsActive } from './trainer.js';
@@ -36,10 +37,11 @@ function show(screen) {
   if (screen !== 'story' && storyIsActive()) {
     document.getElementById('story-quit').click(); // leaving mid-stage: stop
   }
+  if (screen !== 'play') leaveFriends(); // give up the seat at a shared table
   document.querySelectorAll('.screen').forEach(s => s.classList.add('hidden'));
   document.getElementById('screen-' + screen).classList.remove('hidden');
   document.body.dataset.screen = screen;
-  const section = screen === 'play' ? 'runs' : screen;
+  const section = screen === 'play' || screen === 'friends' ? 'runs' : screen;
   document.querySelectorAll('#main-nav [data-goto]').forEach(b => {
     if (b.dataset.goto === section) b.setAttribute('aria-current', 'page');
     else b.removeAttribute('aria-current');
@@ -52,7 +54,11 @@ function show(screen) {
   if (screen === 'story') enterStory();
   if (screen === 'lab') enterLab();
   if (screen === 'drill') enterDrill();
-  if (screen === 'runs') enterRuns();
+  if (screen === 'runs') {
+    enterRuns();
+    document.getElementById('runs-list').prepend(...friendsCard());
+  }
+  if (screen === 'friends') enterFriends();
   if (screen === 'lessons') enterLessons();
   if (screen === 'stats') renderStats();
   if (screen === 'settings') loadSettingsForm();
@@ -63,6 +69,7 @@ document.getElementById('btn-home').addEventListener('click', () => show('menu')
 document.querySelectorAll('[data-goto]').forEach(b =>
   b.addEventListener('click', () => show(b.dataset.goto)));
 initPlay(state, show);
+initFriends(state, show);
 initDrill(state, show);
 initLessons(state, show);
 initTrainer(state);
@@ -288,4 +295,4 @@ document.addEventListener('click', e => {
   }
 });
 
-show('menu');
+show(invited() ? 'friends' : 'menu');

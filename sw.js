@@ -1,9 +1,9 @@
 // Blackjack Coach service worker — offline support for the installed app.
 // strategy: navigation = network-first (deploys propagate), assets = cache-first.
-const VERSION = 'v8'; // bump whenever any cached file changes
+const VERSION = 'v9'; // bump whenever any cached file changes
 const CACHE = `bjc-${VERSION}`;
 const PRECACHE = [
-  './', 'index.html', 'manifest.webmanifest?v=2', 'icons/icon-192.png?v=2', 'icons/apple-touch-icon.png?v=2', 'src/styles.css?v=10',
+  './', 'index.html', 'manifest.webmanifest?v=2', 'icons/icon-192.png?v=2', 'icons/apple-touch-icon.png?v=2', 'src/styles.css?v=11',
   // anime deck
   ...['J', 'Q', 'K', 'A'].flatMap(r => ['S', 'H', 'D', 'C'].map(s => `src/assets/anime/${r}${s}.svg`)),
   'src/assets/anime/back.svg',
@@ -19,6 +19,7 @@ const PRECACHE = [
   'src/engine/ev.js',
   'src/engine/hand.js',
   'src/engine/lab.js',
+  'src/engine/room.js',
   'src/engine/shoe.js',
   'src/engine/spaced.js',
   'src/engine/strategy.js',
@@ -29,10 +30,13 @@ const PRECACHE = [
   'src/ui/dragon.js',
   'src/ui/drill.js',
   'src/ui/explain.js',
+  'src/ui/friends.js',
   'src/ui/fx.js',
   'src/ui/glossary.js',
   'src/ui/lab.js',
   'src/ui/lessons.js',
+  'src/ui/net-config.js',
+  'src/ui/net.js',
   'src/ui/play.js',
   'src/ui/review.js',
   'src/ui/sound.js',
