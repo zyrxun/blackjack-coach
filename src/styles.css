@@ -1340,6 +1340,58 @@ body[data-theme="festival"] .tray, body[data-theme="classic"] .tray { border-col
 .seat .card .corner { font-size: 0.72em; top: 2px; left: 3px; padding: 1px 2px; }
 .seat-name { font-size: 0.8em; text-align: center; color: var(--felt-meta); margin-top: 3px; }
 
+/* friends at a shared table: up to six more hands, so everything else gets a little smaller */
+#screen-play.shared { --card-w: clamp(66px, min(7vw, 11vh), 110px); }
+.shared .table-felt { scroll-margin-top: 8px; }
+.shared .dealer-booth { --px: 1.5px; }
+.shared .felt-print { display: none; }
+.shared .felt-middle { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; column-gap: 16px; padding-top: 0; }
+.shared .table-message, .play-clock { min-height: 36px; padding: 0; line-height: 36px; font-weight: 700; }
+.shared .table-message:empty { display: none; }
+.play-clock { color: var(--felt-meta); font-variant-numeric: tabular-nums; }
+.play-clock.urgent { color: var(--msg-lose); }
+.shared .other-seats { flex: 1 0 100%; gap: 8px; align-items: flex-end; }
+.friend { min-width: 104px; padding: 6px 8px; border-radius: 12px; border: 2px solid transparent; background: color-mix(in srgb, var(--badge-bg) 85%, transparent); font-size: 0.8em; line-height: 1.35; text-align: center; color: #fff; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.friend.turn { border-color: var(--hand-active-edge); }
+.friend.away { opacity: 0.5; }
+.friend .seat-name { display: flex; gap: 6px; justify-content: center; font-size: 1em; margin: 0; color: inherit; }
+.friend .seat-name b { max-width: 8em; overflow: hidden; text-overflow: ellipsis; }
+.friend .seat-name span { color: #ffd98a; }
+.seat-hands { display: flex; flex-wrap: wrap; gap: 4px 8px; justify-content: center; }
+.seat-hands:not(:empty) { margin-bottom: 4px; }
+.seat-hands .card.small + .card.small { margin-left: -24px; }
+.seat-note.win { color: #8cf0a8; font-weight: 700; }
+.seat-note.lose { color: #ffb3b3; font-weight: 700; }
+.hud-tools .hud-btn.invite { width: auto; padding: 0 12px; white-space: nowrap; flex: 0 0 auto; }
+@media (min-width: 1240px) and (min-height: 860px) { .shared .dealer-booth { --px: 2px; } }
+@media (min-width: 761px) { #screen-play.shared .control-bar { position: sticky; bottom: 8px; } } /* a full table is tall: keep the buttons in sight */
+
+/* starting or joining one */
+.friends-form { max-width: 720px; margin: 0 auto; padding: 22px; }
+.friends-field { display: flex; flex-direction: column; gap: 6px; color: var(--muted); font-size: 0.92em; }
+.friends-field input, .invite-link {
+  background: var(--panel-alt); color: var(--text); border: 1px solid var(--panel-edge); border-radius: 10px;
+  padding: 10px 12px; min-height: 46px; font-size: 16px; font-family: inherit; width: 100%; box-sizing: border-box;
+}
+#friends-code { text-transform: uppercase; letter-spacing: 3px; font-weight: 700; }
+#friends-code::placeholder { opacity: 0.5; }
+.friends-ways { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 18px; }
+.friends-ways:has(#friends-new.hidden) { grid-template-columns: 1fr; }
+.friends-way { display: flex; flex-direction: column; gap: 10px; background: var(--panel-alt); border: 1px solid var(--panel-edge); border-radius: 12px; padding: 16px; }
+.friends-way h2 { margin: 0; font-size: 1.1em; }
+.friends-way p { margin: 0; color: var(--muted); flex: 1; }
+.friends-way input { background: var(--panel); }
+.friends-status { margin: 14px 0 0; min-height: 1.5em; color: var(--muted); }
+.friends-status.bad { color: var(--bad); font-weight: 600; }
+.friends-card { border-color: var(--gold); }
+.invite-box p { color: var(--muted); margin: 0 0 8px; }
+.invite-code { font-size: 2em; font-weight: 900; letter-spacing: 6px; margin: 4px 0 10px; color: var(--gold-text); }
+.invite-link { text-align: center; }
+.invite-box .pick-more { margin: 12px 0 18px; }
+.invite-people td:not(:first-child) { text-align: right; }
+.invite-people .win { color: var(--good); }
+.invite-people .lose { color: var(--bad); }
+
 /* bankroll lab */
 .config-row input[type="number"] { width: 118px; background: var(--panel-alt); color: var(--text); border: 1px solid var(--panel-edge); border-radius: 8px; padding: 9px 10px; font-size: 1em; }
 .lab-verdict { font-size: 1.1em; line-height: 1.5; font-weight: 600; border-left: 5px solid var(--gold); padding: 4px 0 4px 14px; margin: 0 0 18px; max-width: 70ch; }
@@ -1368,4 +1420,26 @@ body[data-theme="festival"] .tray, body[data-theme="classic"] .tray { border-col
   .speech { gap: 9px; }
   .lab-chart text { font-size: 19px; }
   .seat .card.small { width: 36px; height: 51px; }
+  .friends-ways { grid-template-columns: 1fr; }
+  #screen-play.shared { --card-w: clamp(62px, min(17vw, 10vh), 84px); }
+  .shared .dealer-booth { --px: 1px; }
+  .shared .dealer-name, .shared .dealer-bubble { display: none; }
+  .shared .dealer-area ~ .felt-middle { padding-top: 0; }
+  .shared .table-felt { gap: 4px; padding-block: 8px; }
+  .shared .area-label { margin-bottom: 4px; }
+  .shared .fb-banner.ok.move { position: absolute; width: 1px; min-height: 0; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); } /* already marked on your cards; still read out */
+  .shared .table-message, .play-clock { flex: 1 0 100%; min-height: 24px; line-height: 24px; }
+  .shared .table-message:empty { display: block; }
+  .shared .other-seats { gap: 5px; }
+  .friend { min-width: 0; width: calc((100% - 10px) / 3); box-sizing: border-box; padding: 4px 3px; font-size: 0.75em; }
+  .friend .seat-name { gap: 4px; }
+  .friend .seat-name b { flex: 0 1 auto; min-width: 0; }
+  .friend .card.small { width: 28px; height: 40px; }
+  .seat-hands { gap: 2px; }
+  .seat-hands .card.small + .card.small { margin-left: -17px; }
+}
+@media (max-width: 359px) {
+  .friend { font-size: 0.66em; }
+  .chip-tray { gap: 4px; }
+  .chip-tray .chip { width: 44px; height: 44px; }
 }

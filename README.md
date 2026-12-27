@@ -15,8 +15,8 @@ Any static file server from this directory, e.g.:
 
     python3 -m http.server 8123
 
-Then open http://127.0.0.1:8123 — no build step, no dependencies, works
-offline. Progress (settings, drill stats, lesson completion) is stored in
+Then open http://127.0.0.1:8123 — no build step, nothing to install, works
+offline (except playing with friends). Progress (settings, drill stats, lesson completion) is stored in
 your browser's localStorage.
 
 ## Tests
@@ -40,6 +40,9 @@ maths, including that the engine still matches the measured edge table.
   Four pixel-art dealers (Reika, Homura, Shion and Kiara) take turns, deal the
   cards and react to how each hand ends. A golden dragon circles the table. You
   can pick one dealer, or switch the dealers, dragon and effects off in Settings.
+- **Play with friends**: up to seven people at one table, each on their own
+  phone or computer. Choose Play, then Play with friends, start a table and send
+  the link. No accounts. Everyone gets $1,000 in play money and 30 seconds a move.
 - **Lessons**: eight lessons from the table layout to playing in a real casino,
   each with practice and a short check.
 - **Count Drill**: one, two or three cards at a time, timed per deck, with the
@@ -52,6 +55,20 @@ maths, including that the engine still matches the measured edge table.
 Rules throughout: 6 decks, 75% dealt, dealer stands on soft 17, double after
 split, late surrender, blackjack pays 3 to 2. Counting is Hi-Lo with the true
 count rounded down.
+
+## Playing with friends
+
+- The table's rules are in `src/engine/room.js`. Every browser plays through the
+  same list of bets and moves, so everyone sees the same cards and no server has
+  to run the game.
+- The list is kept in a free Firebase database (`src/ui/net.js`). Its settings are
+  in `src/ui/net-config.js`. They are meant to be public: `tools/firebase/rules.json`
+  decides what a visitor may read and write. Setting `ONLINE` to `null` switches
+  the feature off.
+- If you change the rules file, publish it in the Firebase console too, then try it
+  with `tools/firebase/check-rules.mjs`.
+- It's made for friends, with play money. Each browser works out the whole table, so
+  somebody who reads code could look up the dealer's hidden card.
 
 ## How the numbers are made
 

@@ -1,5 +1,6 @@
 // play.js — game mode: persistent player bankrolls, live HUD, EV feedback
 import { Table } from '../engine/blackjack.js';
+import { SEATS as MAX_FRIENDS } from '../engine/room.js';
 import { handValue } from '../engine/hand.js';
 import { withDeviations, basicStrategy, insuranceDeviation, betSpread, ACTION_NAMES } from '../engine/strategy.js';
 import { cardNode, el, showModal, hideModal, fmtMoney, signed } from './cards.js';
@@ -38,6 +39,7 @@ let lastBankroll = null;    // for the HUD bankroll bump
 let hintShown = false;      // coach answer revealed for the current decision
 let moves = [];             // this round's moves, each judged, kept until the next deal
 let roundsSinceCheck = 0;
+let friends = null;         // set at a shared table: what this screen can ask of it (see friends.js)
 
 const SEATS = [{ name: 'Kohaku', art: 'JD' }, { name: 'Yoru', art: 'QS' }];
 
@@ -61,9 +63,9 @@ export function initPlay(stateRef, goto) {
       renderAll();
     }));
   $('play-bet-clear').addEventListener('click', () => { pendingBet = table ? table.rules.minBet : 5; renderAll(); });
-  $('play-deal').addEventListener('click', dealRound);
+  $('play-deal').addEventListener('click', () => (friends ? placeBet() : dealRound()));
   $('play-next').addEventListener('click', nextRound);
-  $('play-menu').addEventListener('click', () => gotoFn('runs'));
+  $('play-menu').addEventListener('click', () => gotoFn('runs')); // this also leaves a shared table
   $('play-count-toggle').addEventListener('click', () => {
     countVisible = !countVisible;
     state.settings.showCount = countVisible;
@@ -151,8 +153,14 @@ function startRun(id) {
   if (!run || run.busted) { gotoFn('runs'); return; }
   run.lastPlayed = Date.now();
   save(state);
+  friends = null;
   table = new Table({ ...GAME_RULES, others: state.settings.others });
   table.bankroll = run.bankroll;
+  openTable();
+}
+
+// a clean felt for whichever table was just set up
+function openTable() {
   pendingBet = GAME_RULES.minBet;
   countVisible = state.settings.showCount;
   shownRound = null;
@@ -168,6 +176,132 @@ function startRun(id) {
   dealerReact('hello', { delay: 500 });
 }
 
+// ---------- a table shared with friends ----------
+// view is a SeatView. hooks: send(kind, detail), isHere(uid), invite()
+export function sitAt(view, hooks) {
+  friends = hooks;
+  table = view;
+  const { me } = view;
+  const staked = view.round && view.round.phase !== 'settle' ? view.round.hands.reduce((n, h) => n + h.bet, 0) : 0;
+  run = {
+    name: 'your chips', bankroll: me.bank, start: me.bought, net: me.bank + staked - me.bought, history: [],
+    rounds: me.rounds, hands: 0, wagered: 0, decisions: 0, correct: 0, evLostUsd: 0, streak: 0, bestStreak: 0, points: 0,
+  };
+  openTable();
+  if (view.round?.phase === 'settle') settleFxSeq = roundSeq; // that round was over before we came
+}
+
+export function standUp() {
+  friends = null;
+  table = null;
+  run = null;
+  setClock('');
+}
+
+// An event has come in. apply() puts it on the table, mine says it is this player's own.
+// Returns how long the table needs to show it, in ms.
+export function playEvent(e, mine, apply, draw = true) {
+  const checks = mine && state.settings.feedback;
+  const asked = mine ? table.round?.phase : null;
+  const tc = table.shoe.needsShuffle && e.k === 'bet' ? 0 : table.trueCount;
+  const pre = e.k === 'act' && asked === 'player' ? snapshot() : null;
+  const stake = table.round?.bet;
+  const bank = table.bankroll;
+  const round = table.room.round;
+  if (!apply()) return 0;
+  if (mine && e.k === 'bet') {
+    hideBanner();
+    clearMoves();
+    const note = gradeBet(e.a, tc, bank);
+    if (note && checks) {
+      renderBanner('bad move', '💰', `<b>${note.title}</b>. ${note.why}`);
+      addMove({ ok: false, ...note });
+    }
+    sfx('chip');
+  }
+  if (pre) {
+    if (e.a !== 'H') sfx(e.a === 'D' || e.a === 'P' ? 'chip' : 'flip');
+    if (checks) grade({ hand: pre.hand, ...reviewMove(pre, e.a) });
+  }
+  if (checks && e.k === 'ins' && asked === 'insurance') grade(reviewInsurance(tc, !!e.a, stake));
+  if (mine) hintShown = false;
+  if (table.room.round !== round) {
+    if (dealerIsDone()) changeDealer(false);
+    roundsWithDealer++;
+    roundSeq++;
+    setMessage('');
+    dealerReact(table.room.round.phase === 'insurance' ? 'ask' : 'deal');
+  }
+  run.bankroll = table.bankroll;
+  return draw ? renderAll() : 0;
+}
+
+export const redraw = () => { renderAll(); };
+
+export function setClock(text, urgent = false) {
+  const clock = document.getElementById('play-clock');
+  if (clock.textContent !== text) clock.textContent = text;
+  clock.classList.toggle('hidden', !text);
+  clock.classList.toggle('urgent', urgent);
+}
+
+// send something to the table. The buttons wait until it has come back as an event, or was refused
+async function ask(kind, detail) {
+  document.querySelectorAll('#play-actions button, #play-bet-controls button').forEach(b => { b.disabled = true; });
+  if (!await friends.send(kind, detail)) redraw();
+}
+
+function placeBet() {
+  if (table.bankroll < table.rules.minBet) { ask('more'); return; }
+  pendingBet = Math.max(table.rules.minBet, Math.min(pendingBet, table.bankroll));
+  ask('bet', pendingBet);
+}
+
+const RESULTS = { bj: 'blackjack', win: 'win', lose: 'lose', push: 'push', bust: 'bust', surrender: 'surrender' };
+
+// everybody else at the shared table: their cards, bets and chips
+function friendSeats(r, place, onDealt, onReveal) {
+  const { room, uid } = table;
+  const spots = r ? room.round.spots : [];
+  const people = room.seated().map(p => [p, spots.find(s => s.uid === p.uid)]);
+  for (const s of spots) if (room.players.get(s.uid).seat === null) people.push([room.players.get(s.uid), s]); // left in the middle
+  const playing = r && r.phase !== 'settle' ? room.waiting() : null;
+  return people.filter(([p]) => p.uid !== uid).map(([p, spot]) => {
+    const order = spots.indexOf(spot);
+    const chips = el('span', {});
+    const note = el('div', { class: 'seat-note' });
+    const show = text => { note.textContent = text; };
+    const betting = p.bet ? `bet ${fmtMoney(p.bet)} ✓` : p.seat === null ? 'left' : p.idle > 1 ? 'sitting out' : p.bank < table.rules.minBet ? 'out of chips' : 'choosing a bet';
+    const money = () => { chips.textContent = fmtMoney(p.bank); shownTotals[`bank${p.uid}`] = p.bank; };
+    chips.textContent = fmtMoney(shownTotals[`bank${p.uid}`] ?? p.bank);
+    if (!spot) {
+      show(playing ? 'joins next round' : betting);
+      money();
+    } else {
+      const staked = spot.hands.reduce((n, h) => n + h.bet, 0);
+      const count = spot.hands.map(h => handValue(h.cards).total).join(' / ');
+      show(shownTotals[p.uid] || fmtMoney(staked));
+      onDealt.push(() => { shownTotals[p.uid] = `${count} · ${fmtMoney(staked)}`; show(shownTotals[p.uid]); });
+      onReveal.push(() => {
+        money();
+        if (!spot.results) return;
+        const net = spot.results.reduce((n, x) => n + x.net, 0) + spot.insuranceNet;
+        note.classList.add(net > 0 ? 'win' : net < 0 ? 'lose' : 'push');
+        show(p.bet ? betting : `${spot.results.length === 1 ? RESULTS[spot.results[0].outcome] : count} ${net > 0 ? '+' : ''}${fmtMoney(net)}`);
+      });
+    }
+    return el('div', { class: `seat friend${playing?.uids.includes(p.uid) ? ' turn' : ''}${friends.isHere(p.uid) ? '' : ' away'}`, 'data-uid': p.uid },
+      el('div', { class: 'seat-hands' }, ...(spot ? spot.hands : []).map((h, hi) =>
+        el('div', { class: 'seat-cards' }, ...h.cards.map((c, ci) => place(c, true, ci * 100 + order * 10 + hi, true))))),
+      el('div', { class: 'seat-name' }, el('b', {}, p.name), ' ', chips), note);
+  });
+}
+
+// somebody dropped off or came back
+export function refreshHere() {
+  document.querySelectorAll('#play-others .friend').forEach(s => s.classList.toggle('away', !friends.isHere(s.dataset.uid)));
+}
+
 const dealerIsDone = () => state.settings.dealerWho === 'turns' && roundsWithDealer >= 8;
 
 // a new face at the table when the dealers take turns
@@ -181,7 +315,7 @@ function changeDealer(greet = true) {
 // ---------- round flow ----------
 // clear the finished hand off the felt, ready for the next bet
 function nextRound() {
-  if (table?.round?.phase !== 'settle') return;
+  if (friends || table?.round?.phase !== 'settle') return;
   if (table.bankroll < table.rules.minBet) return; // the bust summary is on its way
   table.round = null;
   hideBanner();
@@ -226,8 +360,8 @@ function dealRound() {
 }
 
 // bets are half the skill: check the size against the count (never blame a short bankroll)
-function gradeBet(bet, tc) {
-  const want = Math.min(betSpread(tc, table.rules.minBet), table.bankroll);
+function gradeBet(bet, tc, bankroll = table.bankroll) {
+  const want = Math.min(betSpread(tc, table.rules.minBet), bankroll);
   const low = tc >= 2 && bet < want / 2;
   const high = tc <= 1 && bet > table.rules.minBet * 2;
   run.bets = (run.bets || 0) + 1;
@@ -257,6 +391,7 @@ function doAction(action) {
   if (!table?.round || table.round.phase !== 'player') return;
   const pre = snapshot();
   if (!pre.allowed.includes(action)) return;
+  if (friends) { ask('act', action); return; }
   table.playerAction(action);
   hintShown = false;
   if (action !== 'H') sfx(action === 'D' || action === 'P' ? 'chip' : 'flip');
@@ -268,6 +403,7 @@ function doAction(action) {
 
 function resolveInsurance(take) {
   if (table?.round?.phase !== 'insurance') return;
+  if (friends) { ask('ins', take ? 1 : 0); return; }
   const tc = table.trueCount;
   const bet = table.round.bet;
   hintShown = false;
@@ -337,7 +473,7 @@ function showBanner(cls, parts) {
   b.className = `fb-banner ${cls}`;
   b.replaceChildren(...parts);
   clearTimeout(bannerTimer);
-  bannerTimer = setTimeout(hideBanner, cls.startsWith('bad') ? 12000 : 6000);
+  bannerTimer = setTimeout(hideBanner, !cls.startsWith('bad') ? 6000 : friends ? 7000 : 12000); // friends play on behind it
 }
 
 function hideBanner() {
@@ -379,16 +515,19 @@ function renderHud() {
     </div>
     <div class="hud-tools">
     <button class="hud-btn ${state.settings.feedback ? '' : 'off'}" id="hud-feedback" title="Check my moves" aria-label="Check my moves" aria-pressed="${state.settings.feedback}">🎯</button>
-    <button class="hud-btn ${state.settings.others ? '' : 'off'}" id="hud-others" title="Other players at the table" aria-label="Other players at the table: ${state.settings.others}">👥${state.settings.others || ''}</button>
+    ${friends
+    ? `<button class="hud-btn invite" id="hud-friends" title="Invite friends" aria-label="Invite friends. ${table.room.seated().length} of ${MAX_FRIENDS} seats taken">👥 ${table.room.seated().length}/${MAX_FRIENDS}</button>`
+    : `<button class="hud-btn ${state.settings.others ? '' : 'off'}" id="hud-others" title="Other players at the table" aria-label="Other players at the table: ${state.settings.others}">👥${state.settings.others || ''}</button>`}
     <button class="hud-btn ${state.settings.sound ? '' : 'off'}" id="hud-sound" title="Sound" aria-label="Sound" aria-pressed="${state.settings.sound}">🔊</button>
     <button class="hud-btn ${state.settings.dealer ? '' : 'off'}" id="hud-dealer" title="Choose your dealer" aria-label="Choose your dealer">🎴</button>
     <button class="hud-btn" id="hud-glossary" title="What do these words mean?" aria-label="What do these words mean?">📖</button>
-    <button class="hud-btn" id="hud-cash" title="Cash out and end the run" aria-label="Cash out and end the run">💵</button>
+    ${friends ? '' : '<button class="hud-btn" id="hud-cash" title="Cash out and end the run" aria-label="Cash out and end the run">💵</button>'}
     </div>`;
   hud.querySelector('.hud-stats').scrollLeft = scrolled;
   if (focusId) document.getElementById(focusId)?.focus();
   document.getElementById('hud-feedback').addEventListener('click', toggleReview);
-  document.getElementById('hud-others').addEventListener('click', () => {
+  document.getElementById('hud-friends')?.addEventListener('click', () => friends.invite());
+  document.getElementById('hud-others')?.addEventListener('click', () => {
     state.settings.others = (state.settings.others + 1) % (SEATS.length + 1);
     table.rules.others = state.settings.others;
     save(state);
@@ -405,7 +544,7 @@ function renderHud() {
     save(state);
     renderHud();
   });
-  document.getElementById('hud-cash').addEventListener('click', () => {
+  document.getElementById('hud-cash')?.addEventListener('click', () => {
     if (run.rounds === 0) { gotoFn('runs'); return; }
     confirmCashOut();
   });
@@ -493,9 +632,11 @@ function outcomeText(results, insurance) {
   return `${label} <span class="${total > 0 ? 'win' : total < 0 ? 'lose' : 'push'}">${total > 0 ? '+' : ''}${fmtMoney(total)}</span>`;
 }
 
+// draw the table as it is now. Returns how long the cards take to land, in ms
 function renderAll() {
   const $ = id => document.getElementById(id);
-  if (!table || !run) return;
+  if (!table || !run) return 0;
+  $('screen-play').classList.toggle('shared', !!friends);
   const r = table.round;
   const fresh = r !== shownRound;
   const layer = $('play-fx-layer');
@@ -519,12 +660,12 @@ function renderAll() {
   }
   const dealt = [];
   const reveal = [];
-  const place = (card, faceUp, order, small = false) => {
+  const place = (card, faceUp, order, small = false, draw = false) => {
     let node = cardNodes.get(card);
     if (!node) {
       node = cardNode(card, { faceDown: !faceUp, small });
       cardNodes.set(card, node);
-      dealt.push([order, node]);
+      dealt.push([order, node, draw]);
     } else if (faceUp && !node.classList.contains('up')) {
       node.classList.add('up');
       reveal.push(node);
@@ -536,7 +677,7 @@ function renderAll() {
   const onReveal = []; // runs once the dealer's are too
 
   // dealer
-  $('play-dealer-cards').replaceChildren(...(r ? r.dealer.map((d, i) => place(d.card, d.faceUp, i * 10 + 9)) : []));
+  $('play-dealer-cards').replaceChildren(...(r ? r.dealer.map((d, i) => place(d.card, d.faceUp, i * 100 + 99, false, !fresh)) : []));
   const badge = $('play-dealer-total');
   const seen = r ? r.dealer.filter(d => d.faceUp).map(d => d.card) : [];
   const dealerText = seen.length ? totalText(seen) + (r.dealer.some(d => !d.faceUp) ? ' + ?' : '') : '';
@@ -549,18 +690,20 @@ function renderAll() {
   });
 
   // the other seats
-  $('play-others').replaceChildren(...(r ? r.others.map((o, i) => el('div', { class: 'seat' },
-    el('div', { class: 'seat-cards' }, ...o.cards.map((c, ci) => place(c, true, ci * 10 + i, true))),
+  if (friends) $('play-others').replaceChildren(...friendSeats(r, place, onDealt, onReveal));
+  else $('play-others').replaceChildren(...(r ? r.others.map((o, i) => el('div', { class: 'seat' },
+    el('div', { class: 'seat-cards' }, ...o.cards.map((c, ci) => place(c, true, ci * 100 + i, true))),
     el('div', { class: 'seat-name' }, `${SEATS[i].name} ${handValue(o.cards).total}${o.result ? ` · ${o.result}` : ''}`))) : []));
 
   // player hands
+  const mine = friends && r ? table.room.round.spots.findIndex(s => s.uid === table.uid) : SEATS.length; // where you sit in the dealing order
   const handEls = (r ? r.hands : []).map((h, i) => {
     const text = totalText(h.cards);
     const total = el('span', { class: `hand-total${shownTotals[i] ? '' : ' waiting'}` }, shownTotals[i] || text);
     const result = el('span', {});
     const move = moves.findLast(m => m.hand === h);
     const handEl = el('div', { class: `player-hand ${i === r.active && r.phase === 'player' ? 'active' : ''}` },
-      el('div', { class: 'cards-row' }, ...h.cards.map((c, ci) => place(c, true, ci * 10 + 5 + i))),
+      el('div', { class: 'cards-row' }, ...h.cards.map((c, ci) => place(c, true, ci * 100 + mine * 10 + i))),
       el('div', { class: 'hand-meta' }, move ? moveTag(move) : null, total, el('span', { class: 'hand-bet' }, fmtMoney(h.bet)), result),
       el('div', { class: 'chip-stack' }, ...Array.from({ length: chipsFor(h.bet) }, (_, c) => {
         const coin = el('div', { class: 'chip-coin' });
@@ -585,7 +728,7 @@ function renderAll() {
 
   // the dealer's own draws come last; in a new round their two cards are dealt along with yours
   dealt.sort((a, b) => a[0] - b[0]);
-  const isDraw = ([order]) => !fresh && order % 10 === 9;
+  const isDraw = d => d[2];
   const { dealtBy, doneBy: wait } = animateCards({
     before, reveal, dealt: dealt.filter(d => !isDraw(d)).map(d => d[1]), draws: dealt.filter(isDraw).map(d => d[1]),
     from: state.settings.dealer ? dealerHand() : null,
@@ -612,8 +755,13 @@ function renderAll() {
   const betting = !r || r.phase === 'settle';
   $('play-bet-controls').classList.toggle('hidden', !betting);
   $('play-actions').classList.toggle('hidden', betting);
-  $('play-next').style.display = (r && r.phase === 'settle') ? '' : 'none';
-  $('play-bet-amount').textContent = fmtMoney(pendingBet);
+  $('play-next').style.display = r?.phase === 'settle' && !friends ? '' : 'none';
+  const broke = table.bankroll < table.rules.minBet;
+  const placed = friends ? table.me?.bet : 0;
+  document.querySelectorAll('#play-bet-controls button').forEach(b => { b.disabled = !!placed || (!!friends && broke && b.id !== 'play-deal'); });
+  $('play-deal').textContent = !friends ? 'Deal' : placed ? 'Bet placed' : broke ? 'Get $1,000 more' : 'Place bet';
+  $('play-menu').textContent = friends ? '‹ Leave' : '‹ Runs';
+  $('play-bet-amount').textContent = fmtMoney(placed || pendingBet);
 
   if (r && r.phase === 'insurance') {
     $('play-ins-yes').classList.remove('hidden');
@@ -629,9 +777,12 @@ function renderAll() {
     b.disabled = !allowed.includes(b.dataset.action);
     b.classList.toggle('hidden', r?.phase === 'insurance');
   });
+  $('play-ins-yes').disabled = $('play-ins-no').disabled = false;
 
   // bookkeeping happens straight away; the message and effects wait for the cards
-  if (settling) {
+  if (settling && !r.results.length) {
+    setMessage(''); // you were not in this round
+  } else if (settling) {
     run.rounds++;
     run.hands += r.results.length;
     run.wagered += r.bet;
@@ -642,14 +793,15 @@ function renderAll() {
     if (run.history.length > 500) run.history.shift();
     save(state);
     if (wait) setMessage('');
-    if (run.bankroll < table.rules.minBet) setTimeout(() => endRun('bust'), wait + 900);
-  } else if (r && r.phase === 'player') {
+    if (broke && !friends) setTimeout(() => endRun('bust'), wait + 900);
+  } else if (r && (r.phase === 'player' || r.phase === 'wait')) {
     setMessage(''); // drop the insurance question once it is answered
   } else if (!r) {
-    setMessage(`Bet ${fmtMoney(pendingBet)} and deal`);
+    setMessage(friends ? '' : `Bet ${fmtMoney(pendingBet)} and deal`);
   }
 
   renderCoach();
+  return wait;
 }
 
 const netOf = r => r.results.reduce((s, x) => s + x.net, 0) + r.insuranceNet;
@@ -660,6 +812,7 @@ const centreOf = node => { const b = node.getBoundingClientRect(); return { x: b
 function showResult(r, handEls) {
   const layer = document.getElementById('play-fx-layer');
   const badge = document.getElementById('play-dealer-total');
+  if (!r.results.length) return;
   const net = netOf(r);
   const blackjack = r.results.some(x => x.outcome === 'bj');
   const dealerBust = handValue(r.dealer.map(d => d.card)).total > 21;
@@ -722,7 +875,7 @@ function renderCoach() {
     return;
   }
   const h = r.hands[r.active];
-  if (!h) return;
+  if (r.phase === 'wait' || !h) { box.textContent = 'Somebody else is playing. Count their cards while you wait.'; return; }
   const up = r.dealer[0].card;
   const av = table.availableActions(r.active);
   const opts = { canDouble: av.includes('D'), canSplit: av.includes('P'), canSurrender: av.includes('R'), das: table.rules.das };
@@ -741,7 +894,7 @@ function renderCount() {
   hdr.classList.toggle('hidden', !countVisible);
   hdr.classList.toggle('spicy', countVisible && Math.abs(tc) >= 2);
   if (!countVisible) {
-    box.innerHTML = '<div class="count-hidden">The count is hidden. Keep it in your head, and I will check it now and then.</div>';
+    box.innerHTML = '<div class="count-hidden">The count is hidden. Keep it in your head' + (friends ? '.' : ', and I will check it now and then.') + '</div>';
     return;
   }
   const tcCls = tc >= 2 ? 'good' : tc <= -1 ? 'bad' : '';
