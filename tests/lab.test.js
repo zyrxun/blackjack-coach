@@ -1,60 +1,49 @@
-// lab.test.js — Bankroll Lab invariants. Fully seeded -> results are deterministic.
+// lab.test.js — Bankroll Lab: the measured edge table and the risk maths
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { runLab, simSession, rampBet, scaledUnit, spreadUnits } from '../src/engine/lab.js';
+import { analyse, riskOfRuin, bankrollFor, simulatePaths, spreadUnits, EDGE_TABLE, FLAT_EDGE } from '../src/engine/lab.js';
+import { betSpread } from '../src/engine/strategy.js';
+import { measure, LO } from '../tools/build-edge-table.mjs';
 
-const BASE = { bankroll: 5000, unit: 5, minUnit: 5, maxUnits: 12, rounds: 8000, mode: 'count' };
-
-test('spread ramps with the true count and respects the cap', () => {
-  assert.equal(spreadUnits(-3, 12), 1);
-  assert.equal(spreadUnits(2, 12), 2);
-  assert.equal(spreadUnits(3, 12), 4);
-  assert.equal(spreadUnits(4, 12), 8);
-  assert.equal(spreadUnits(5, 12), 12);
-  assert.equal(spreadUnits(9, 6), 6, 'player cap limits the spread');
-  assert.equal(scaledUnit(400, 5), 5, 'small bankroll stays at table min');
-  assert.equal(scaledUnit(5000, 5), 5);
-  assert.equal(scaledUnit(12000, 5), 10);
-  assert.equal(rampBet(3, 'scaled', { minUnit: 5, maxUnits: 12, bankroll: 12000 }), 40);
-  assert.equal(rampBet(3, 'fixed', { unit: 5, minUnit: 5, maxUnits: 12, bankroll: 12000 }), 20);
-  assert.equal(rampBet(-5, 'scaled', { minUnit: 5, maxUnits: 12, bankroll: 3000 }), 5, 'negative count -> minimum');
+test('the edge table is complete and rises with the count', () => {
+  assert.ok(Math.abs(EDGE_TABLE.reduce((n, r) => n + r.share, 0) - 1) < 0.001);
+  for (let i = 1; i < EDGE_TABLE.length; i++) assert.ok(EDGE_TABLE[i].edge > EDGE_TABLE[i - 1].edge);
+  assert.ok(FLAT_EDGE < -0.003 && FLAT_EDGE > -0.004);
 });
 
-test('basic-strategy flat betting loses; counting with a spread beats it', () => {
-  const flat = runLab({ bankroll: 1e9, unit: 5, minUnit: 5, maxUnits: 1, rounds: 30000, mode: 'basic' }, 10);
-  const spread = runLab({ bankroll: 1e9, unit: 5, minUnit: 5, maxUnits: 12, rounds: 30000, mode: 'count' }, 10);
-  assert.ok(flat.evPer100 < 0, `flat should lose, got ${flat.evPer100}/100h`);
-  assert.ok(spread.evPer100 > flat.evPer100,
-    `spread (${spread.evPer100}) should beat flat (${flat.evPer100}) on the same shoes`);
+test('the engine still plays the way the table was measured', () => {
+  const n = 400000, bins = measure(n, 5);
+  for (const r of EDGE_TABLE) {
+    const [count, sum, sq] = bins[r.tc - LO];
+    assert.ok(Math.abs(count / n - r.share) < 0.012, `share at ${r.tc}`);
+    assert.ok(Math.abs(sum / count - r.edge) < 5 * Math.sqrt(sq / count / count), `edge at ${r.tc}`);
+  }
 });
 
-test('bankroll-scaled sizing never busts more than fixed sizing', () => {
-  const fixed = runLab({ bankroll: 20000, unit: 20, minUnit: 5, maxUnits: 12, rounds: 30000, mode: 'count' }, 12);
-  const scaled = runLab({ bankroll: 20000, unit: 20, minUnit: 5, maxUnits: 12, rounds: 30000, mode: 'scaled' }, 12);
-  assert.ok(scaled.bustRate <= fixed.bustRate + 1e-9,
-    `scaled RoR ${scaled.bustRate} should be <= fixed ${fixed.bustRate}`);
+test('the ramp matches the one taught, up to 12 units, and respects the cap', () => {
+  for (let tc = -4; tc <= 5; tc++) assert.equal(spreadUnits(tc, 12), betSpread(tc, 1));
+  assert.equal(spreadUnits(8, 20), 20);
+  assert.equal(spreadUnits(8, 6), 6);
 });
 
-test('a tiny bankroll busts quickly under a spread', () => {
-  const lab = runLab({ ...BASE, bankroll: 60, rounds: 5000 }, 8);
-  assert.ok(lab.bustRate > 0.5, `expected heavy busting, got ${lab.bustRate}`);
+test('flat betting loses, spreading wins, sitting out helps', () => {
+  const flat = analyse({ unit: 5, maxUnits: 1 }), spread = analyse({ unit: 5, maxUnits: 12 });
+  assert.ok(flat.ev < 0);
+  assert.ok(spread.ev > 0);
+  assert.ok(analyse({ unit: 5, maxUnits: 12, leave: true }).ev > spread.ev);
 });
 
-test('sessions are deterministic per seed and account for hands honestly', () => {
-  const a = simSession(BASE, 11);
-  const b = simSession(BASE, 11);
-  assert.deepEqual(a, b);
-  assert.notDeepEqual(a, simSession(BASE, 12));
-  assert.ok(a.rounds <= BASE.rounds);
-  assert.ok(a.peak >= Math.max(a.final, a.start) || a.peak >= a.start);
-  assert.ok(a.wagered >= 5 * a.rounds, 'every round wagers at least the minimum');
+test('risk of ruin falls with bankroll and inverts cleanly', () => {
+  const { ev, variance } = analyse({ unit: 5, maxUnits: 12 });
+  assert.equal(riskOfRuin(5000, -1, 100), 1);
+  assert.ok(riskOfRuin(1000, ev, variance) > 0.4); // "about half the time" in the betting lesson
+  assert.ok(riskOfRuin(5000, ev, variance) < 0.05);
+  assert.ok(Math.abs(riskOfRuin(bankrollFor(0.05, ev, variance), ev, variance) - 0.05) < 1e-9);
 });
 
-test('runLab summary arithmetic is internally consistent', () => {
-  const lab = runLab({ ...BASE, rounds: 3000 }, 6);
-  const net = lab.evPer100 * (lab.roundsEach * lab.sessions) / 100;
-  const implied = 100 * net / (lab.roundsEach * lab.sessions);
-  assert.ok(Math.abs(implied - lab.evPer100) < 1e-9);
-  assert.ok(lab.bustRate >= 0 && lab.bustRate <= 1);
-  assert.ok(lab.medianFinal === null || lab.medianFinal >= 0);
+test('simulated players go broke about as often as the formula says', () => {
+  const a = analyse({ unit: 5, maxUnits: 12 });
+  const sim = simulatePaths({ bankroll: 1500, ev: a.ev, sd: a.sd, handsPerHour: 100, hours: 5000, unit: 5 }, 2000);
+  assert.ok(Math.abs(sim.busted - riskOfRuin(1500, a.ev, a.variance)) < 0.08, `${sim.busted}`);
+  assert.deepEqual(sim.low, simulatePaths({ bankroll: 1500, ev: a.ev, sd: a.sd, handsPerHour: 100, hours: 5000, unit: 5 }, 2000).low);
 });

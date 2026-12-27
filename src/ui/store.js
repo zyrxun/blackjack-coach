@@ -4,7 +4,7 @@ const KEY = 'bj-coach-v1';
 export const DEFAULTS = {
   settings: {
     numDecks: 6, penetration: 0.75, hitSoft17: false, das: true,
-    surrender: true, showCount: true, coachHints: true, shuffleQuiz: true,
+    surrender: true, showCount: true, coachHints: true, coachMode: 'ask', others: 0, shuffleQuiz: true,
     bankroll: 1000, minBet: 5, sound: true, feedback: true, theme: 'festival',
     cardArt: 'classic',
   },
@@ -23,6 +23,7 @@ export const DEFAULTS = {
 export function load() {
   try {
     const raw = JSON.parse(localStorage.getItem(KEY)) || {};
+    if (raw.settings && raw.settings.coachHints === false && !raw.settings.coachMode) raw.settings.coachMode = 'off'; // older saves
     return {
       settings: { ...DEFAULTS.settings, ...(raw.settings || {}) },
       stats: {

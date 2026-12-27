@@ -8,12 +8,12 @@ const HARD = {
   5: 'H', 6: 'H', 7: 'H', 8: 'H',
   9:  { 2: 'H', 3: 'D', 4: 'D', 5: 'D', 6: 'D', 7: 'H', 8: 'H', 9: 'H', 10: 'H', 11: 'H' },
   10: { 2: 'D', 3: 'D', 4: 'D', 5: 'D', 6: 'D', 7: 'D', 8: 'D', 9: 'D', 10: 'H', 11: 'H' },
-  11: { 2: 'D', 3: 'D', 4: 'D', 5: 'D', 6: 'D', 7: 'D', 8: 'D', 9: 'D', 10: 'D', 11: 'D' },
+  11: { 2: 'D', 3: 'D', 4: 'D', 5: 'D', 6: 'D', 7: 'D', 8: 'D', 9: 'D', 10: 'D', 11: 'H' },
   12: { 2: 'H', 3: 'H', 4: 'S', 5: 'S', 6: 'S', 7: 'H', 8: 'H', 9: 'H', 10: 'H', 11: 'H' },
   13: { 2: 'S', 3: 'S', 4: 'S', 5: 'S', 6: 'S', 7: 'H', 8: 'H', 9: 'H', 10: 'H', 11: 'H' },
   14: { 2: 'S', 3: 'S', 4: 'S', 5: 'S', 6: 'S', 7: 'H', 8: 'H', 9: 'H', 10: 'H', 11: 'H' },
   15: { 2: 'S', 3: 'S', 4: 'S', 5: 'S', 6: 'S', 7: 'H', 8: 'H', 9: 'H', 10: 'R', 11: 'H' },
-  16: { 2: 'S', 3: 'S', 4: 'S', 5: 'S', 6: 'S', 7: 'H', 8: 'H', 9: 'R', 10: 'R', 11: 'H' },
+  16: { 2: 'S', 3: 'S', 4: 'S', 5: 'S', 6: 'S', 7: 'H', 8: 'H', 9: 'R', 10: 'R', 11: 'R' },
   17: 'S', 18: 'S', 19: 'S', 20: 'S', 21: 'S',
 };
 
@@ -81,7 +81,7 @@ export function basicStrategy(cards, dealerUp, opts = {}) {
   if (soft && total >= 13) {
     let act = lookup(SOFT, Math.min(total, 21), up);
     if (h17 && total === 19 && up === 6) act = 'D';
-    if (act === 'D') return canDouble ? 'D' : 'H';
+    if (act === 'D') return canDouble ? 'D' : total >= 18 ? 'S' : 'H'; // soft 18+ stands when it is too late to double
     return act;
   }
 
@@ -90,23 +90,24 @@ export function basicStrategy(cards, dealerUp, opts = {}) {
   let act = lookup(HARD, t, up);
   if (h17) {
     if (t === 15 && up === 11) act = 'R';
-    if (t === 17 && up === 11) act = 'R';
+    if (t === 17 && up === 11) return canSurrender ? 'R' : 'S';
+    if (t === 11 && up === 11) act = 'D';
   }
   if (act === 'R') return canSurrender ? 'R' : 'H';
   if (act === 'D') return canDouble ? 'D' : 'H';
   return act;
 }
 
-// ---- Hi-Lo deviations: the Illustrious 18 ------------------------------
-// Indices per Blackjack Attack (6D, S17 convention); true count floored.
-// t: hard total (or 'TT' for a pair of tens), up: dealer up (2..11),
-// i: index (stand/double/split when trueCount >= i).
+// ---- Hi-Lo deviations: the Illustrious 18 + Fab 4 ------------------------
+// Indices for 6 decks, dealer stands on soft 17; true count floored.
+// t: hard total (or 'TT' for a pair of tens), up: dealer up (2..11).
+// At true count >= i play `a`. Below i, the "stand" plays turn into hits.
 export const I18 = [
   { name: 'Insurance', t: 'INS', up: null, i: 3, a: 'take' },
   { name: '16 v 10', t: 16, up: 10, i: 0, a: 'S' },
   { name: '15 v 10', t: 15, up: 10, i: 4, a: 'S' },
-  { name: 'T,T v 5', t: 'TT', up: 5, i: 5, a: 'P' },
-  { name: 'T,T v 6', t: 'TT', up: 6, i: 4, a: 'P' },
+  { name: '10,10 v 5', t: 'TT', up: 5, i: 5, a: 'P' },
+  { name: '10,10 v 6', t: 'TT', up: 6, i: 4, a: 'P' },
   { name: '10 v 10', t: 10, up: 10, i: 4, a: 'D' },
   { name: '12 v 3', t: 12, up: 3, i: 2, a: 'S' },
   { name: '12 v 2', t: 12, up: 2, i: 3, a: 'S' },
@@ -118,32 +119,51 @@ export const I18 = [
   { name: '13 v 2', t: 13, up: 2, i: -1, a: 'S' },
   { name: '12 v 4', t: 12, up: 4, i: 0, a: 'S' },
   { name: '12 v 5', t: 12, up: 5, i: -2, a: 'S' },
-  { name: '13 v 3', t: 13, up: 3, i: -2, a: 'S' },
   { name: '12 v 6', t: 12, up: 6, i: -1, a: 'S' },
+  { name: '13 v 3', t: 13, up: 3, i: -2, a: 'S' },
+];
+
+// late-surrender indices: surrender at true count >= i
+export const FAB4 = [
+  { name: '15 v 10', t: 15, up: 10, i: 0, a: 'R' },
+  { name: '14 v 10', t: 14, up: 10, i: 3, a: 'R' },
+  { name: '15 v 9', t: 15, up: 9, i: 2, a: 'R' },
+  { name: '15 v A', t: 15, up: 11, i: 1, a: 'R' },
 ];
 
 export function insuranceDeviation(trueCount) {
   return trueCount >= 3;
 }
 
-// Returns { action, deviation: {name, index} | null }
+// Returns { action, deviation: {name, index, below} | null }.
+// `below` marks plays that flip because the count is LOWER than the index.
 export function withDeviations(cards, dealerUp, trueCount, opts = {}) {
   const up = upValue(dealerUp);
   const { total, soft } = handValue(cards);
-  const isTT = isPair(cards) && TEN_VALUED.has(cards[0].rank);
-  for (const d of I18) {
-    if (d.t === 'INS') continue;
-    const tMatch = d.t === 'TT' ? isTT : (d.t === total && !soft);
-    if (tMatch && d.up === up && trueCount >= d.i) {
-      const basic = basicStrategy(cards, dealerUp, opts);
-      let act = d.a;
-      if (act === 'D' && !(opts.canDouble !== false)) act = basic;
-      if (act === 'P' && !(opts.canSplit !== false)) act = basic;
-      if (act !== basic) return { action: act, deviation: { name: d.name, index: d.i } };
-      return { action: basic, deviation: null };
-    }
+  const canSurrender = opts.canSurrender !== false && cards.length === 2;
+  const canDouble = opts.canDouble !== false && cards.length === 2;
+  const o = { ...opts, canSurrender, canDouble };
+  let basic = basicStrategy(cards, dealerUp, o);
+  const plain = action => ({ action, deviation: null });
+  const flip = (d, action, below = false) => ({ action, deviation: { name: d.name, index: d.i, below } });
+  if (soft || basic === 'P') return plain(basic);
+
+  // surrender comes first: when it is on offer it beats standing on 15 and 16
+  if (canSurrender) {
+    const f = isPair(cards) ? null : FAB4.find(d => d.t === total && d.up === up);
+    if (f && trueCount >= f.i) return basic === 'R' ? plain('R') : flip(f, 'R');
+    if (f && basic === 'R') return flip(f, 'H', true); // 15 v 10 in a poor shoe
+    if (basic === 'R') return plain('R');
   }
-  return { action: basicStrategy(cards, dealerUp, opts), deviation: null };
+
+  const isTT = isPair(cards) && TEN_VALUED.has(cards[0].rank);
+  const d = I18.find(x => x.up === up && (x.t === 'TT' ? isTT && opts.canSplit !== false : x.t === total));
+  if (!d) return plain(basic);
+  if (trueCount >= d.i) {
+    if (d.a === 'D' && !canDouble) return plain(basic);
+    return d.a === basic ? plain(basic) : flip(d, d.a);
+  }
+  return d.a === 'S' && basic === 'S' ? flip(d, 'H', true) : plain(basic);
 }
 
 // teaching 1-12 spread for a 6-deck game
@@ -158,11 +178,10 @@ export function betSpread(trueCount, unit) {
 export const ACTION_NAMES = { H: 'Hit', S: 'Stand', D: 'Double', P: 'Split', R: 'Surrender' };
 
 // ---- perfect-strategy trainer: scenario generation ----------------------
-// weighted rank pool = composition of one fresh deck (16 ten-valued cards)
+// rank pool = one fresh deck: four of each rank, so 16 of 52 are worth ten
 const RANK_POOL = [];
 for (const r of ['2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A']) {
-  const w = TEN_VALUED.has(r) ? 16 : 4;
-  for (let i = 0; i < w; i++) RANK_POOL.push(r);
+  for (let i = 0; i < 4; i++) RANK_POOL.push(r);
 }
 
 // random decidable hand: 2 player cards + dealer up-card, never a natural

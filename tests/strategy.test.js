@@ -48,29 +48,53 @@ test('H17 adjustments', () => {
   assert.equal(basicStrategy(h('10', '7'), C('A')), 'S');
 });
 
-test('Illustrious 18 deviations', () => {
-  // 16 v 10: stand at TC 0; below index falls back to basic (surrender; hit if not allowed)
-  assert.equal(withDeviations(h('10', '6'), C('K'), 0).action, 'S');
-  assert.equal(withDeviations(h('10', '6'), C('K'), -1).action, 'R');
-  assert.equal(withDeviations(h('10', '6'), C('K'), -1, { canSurrender: false }).action, 'H');
-  // 15 v 10: stand at TC +4
-  assert.equal(withDeviations(h('10', '5'), C('K'), 4).action, 'S');
-  assert.equal(withDeviations(h('10', '5'), C('K'), 3).action, 'R'); // basic: surrender
-  // 12 v 2: stand at TC +3 (non-pair 12; a pair of 6s splits instead)
+test('hands that are too late to double', () => {
+  assert.equal(basicStrategy(h('A', '3', '4'), C('5'), { canDouble: false }), 'S'); // soft 18 stands
+  assert.equal(basicStrategy(h('A', '2', '4'), C('5'), { canDouble: false }), 'H'); // soft 17 hits
+});
+
+test('11 v ace hits and 16 v ace surrenders when the dealer stands on soft 17', () => {
+  assert.equal(basicStrategy(h('6', '5'), C('A')), 'H');
+  assert.equal(basicStrategy(h('6', '5'), C('A'), { h17: true }), 'D');
+  assert.equal(basicStrategy(h('10', '6'), C('A')), 'R');
+});
+
+test('high-count plays', () => {
+  const late = { canSurrender: false };
+  assert.equal(withDeviations(h('10', '6'), C('K'), 0, late).action, 'S');
+  assert.equal(withDeviations(h('10', '6'), C('K'), -1, late).action, 'H');
+  assert.equal(withDeviations(h('10', '5'), C('K'), 4, late).action, 'S');
+  assert.equal(withDeviations(h('10', '5'), C('K'), 3, late).action, 'H');
   assert.equal(withDeviations(h('7', '5'), C('2'), 3).action, 'S');
   assert.equal(withDeviations(h('7', '5'), C('2'), 2).action, 'H');
-  // 10 v 10: double at TC +4
   const d = withDeviations(h('6', '4'), C('K'), 4);
   assert.equal(d.action, 'D');
-  assert.ok(d.deviation && d.deviation.name === '10 v 10');
-  assert.equal(withDeviations(h('6', '4'), C('K'), 3).action, 'H');
-  // TT v 5: split at TC +5
+  assert.equal(d.deviation.name, '10 v 10');
   assert.equal(withDeviations(h('J', 'J'), C('5'), 5).action, 'P');
   assert.equal(withDeviations(h('J', 'J'), C('5'), 4).action, 'S');
-  // 11 v A: double at TC +1 (basic already doubles 11 v A; no deviation flag)
-  const r = withDeviations(h('6', '5'), C('A'), 1);
-  assert.equal(r.action, 'D');
-  assert.equal(r.deviation, null);
+  assert.equal(withDeviations(h('6', '5'), C('A'), 1).deviation.name, '11 v A');
+});
+
+test('low-count plays turn stands into hits', () => {
+  for (const [cards, up, i] of [[['10', '2'], '4', 0], [['10', '2'], '5', -2], [['10', '2'], '6', -1], [['10', '3'], '2', -1], [['10', '3'], '3', -2]]) {
+    assert.equal(withDeviations(h(...cards), C(up), i).action, 'S');
+    const low = withDeviations(h(...cards), C(up), i - 1);
+    assert.equal(low.action, 'H');
+    assert.equal(low.deviation.below, true);
+  }
+});
+
+test('surrender beats standing on 15 and 16 while it is still offered', () => {
+  for (const tc of [0, 4, 8]) {
+    assert.equal(withDeviations(h('10', '6'), C('K'), tc).action, 'R');
+    assert.equal(withDeviations(h('10', '5'), C('K'), tc).action, 'R');
+  }
+  assert.equal(withDeviations(h('10', '5'), C('K'), -1).action, 'H');
+  assert.equal(withDeviations(h('10', '4'), C('K'), 3).action, 'R');
+  assert.equal(withDeviations(h('10', '5'), C('9'), 2).action, 'R');
+  assert.equal(withDeviations(h('10', '5'), C('A'), 1).action, 'R');
+  assert.equal(withDeviations(h('10', '2', '4'), C('K'), 0).action, 'S'); // three cards: too late
+  assert.equal(withDeviations(h('8', '8'), C('K'), 5).action, 'P');
 });
 
 test('insurance deviation at TC +3', () => {

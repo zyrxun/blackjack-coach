@@ -12,7 +12,7 @@
 <link rel="icon" type="image/png" href="icons/icon-192.png?v=2">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=2">
 <link rel="manifest" href="manifest.webmanifest?v=2">
-<link rel="stylesheet" href="src/styles.css?v=5">
+<link rel="stylesheet" href="src/styles.css?v=6">
 </head>
 <body>
 <header class="topbar">
@@ -47,14 +47,14 @@
   <section id="screen-menu" class="screen">
     <div class="menu-wrap">
       <h1>Learn to count cards</h1>
-      <p class="tagline">Hi-Lo counting, basic strategy and the Illustrious 18 — with a full casino table.</p>
+      <p class="tagline">Train with the crew, learn the count, and beat the Moon Table.</p>
       <nav class="menu-grid" aria-label="Main menu">
         <button class="menu-btn feature" data-goto="story"><span class="big" aria-hidden="true">📖</span><span class="menu-name">Story Mode</span><small id="menu-story-note">From first hand to card counter</small></button>
         <button class="menu-btn feature" data-goto="runs"><span class="big" aria-hidden="true">🃏</span><span class="menu-name">Play</span><small id="menu-play-note">Your players · persistent bankrolls</small></button>
-        <button class="menu-btn" data-goto="trainer"><span class="big" aria-hidden="true">🎯</span><span class="menu-name">Perfect Strategy</span><small>Learn the best play — no counting</small></button>
-        <button class="menu-btn" data-goto="drill"><span class="big" aria-hidden="true">⚡</span><span class="menu-name">Count Drill</span><small>Train speed and accuracy</small></button>
-        <button class="menu-btn" data-goto="lessons"><span class="big" aria-hidden="true">🎓</span><span class="menu-name">Lessons</span><small>From first principles to deviations</small></button>
-        <button class="menu-btn" data-goto="lab"><span class="big" aria-hidden="true">🧮</span><span class="menu-name">Bankroll Lab</span><small>EV &amp; risk of ruin for your bet spread</small></button>
+        <button class="menu-btn" data-goto="trainer"><span class="big" aria-hidden="true">🎯</span><span class="menu-name">Perfect Strategy</span><small>The right play for every hand</small></button>
+        <button class="menu-btn" data-goto="drill"><span class="big" aria-hidden="true">⚡</span><span class="menu-name">Count Drill</span><small>Get to 30 seconds a deck</small></button>
+        <button class="menu-btn" data-goto="lessons"><span class="big" aria-hidden="true">🎓</span><span class="menu-name">Lessons</span><small>How counting works, step by step</small></button>
+        <button class="menu-btn" data-goto="lab"><span class="big" aria-hidden="true">🧮</span><span class="menu-name">Bankroll Lab</span><small>Is your bankroll big enough?</small></button>
         <button class="menu-btn quiet" data-goto="stats"><span class="big" aria-hidden="true">📊</span><span class="menu-name">Stats</span><small>Accuracy, streaks, profit</small></button>
         <button class="menu-btn quiet" data-goto="settings"><span class="big" aria-hidden="true">⚙️</span><span class="menu-name">Settings</span><small>Theme, feedback, sound, coaching</small></button>
       </nav>
@@ -64,8 +64,8 @@
 
   <section id="screen-runs" class="screen hidden">
     <div class="menu-wrap page-head">
-      <h1>Choose your run</h1>
-      <p class="tagline">Double the starting bankroll to beat the run. Progress saves per profile.</p>
+      <h1>Choose your player</h1>
+      <p class="tagline">Each player keeps one bankroll from session to session. Lose it all and that player is done.</p>
     </div>
     <div id="runs-list" class="runs-list"></div>
   </section>
@@ -83,6 +83,7 @@
       <div class="felt-middle">
         <div class="felt-print" aria-hidden="true">Blackjack pays 3 to 2 · Dealer stands on 17</div>
         <div id="play-message" class="table-message" role="status"></div>
+        <div id="play-others" class="other-seats"></div>
       </div>
       <div class="player-area">
         <div id="play-hands" class="hands-row"></div>
@@ -130,26 +131,33 @@
 
   <section id="screen-drill" class="screen hidden">
     <div id="drill-config" class="panel config-panel">
-      <div class="panel-title">Count drill setup</div>
+      <div class="panel-title">Count drill</div>
+      <p id="drill-best" class="stage-rules"></p>
       <div class="config-row">
-        <label>Mode
+        <label>Practise
           <select id="drill-mode">
             <option value="running">Running count</option>
-            <option value="true">True count (asks decks left)</option>
+            <option value="true">Running and true count</option>
           </select>
         </label>
-        <label>Cards
-          <select id="drill-cards"><option>26</option><option selected>52</option><option>104</option></select>
+        <label>Cards shown together
+          <select id="drill-group"><option value="1">1 (learning)</option><option value="2">2 (cancel pairs)</option><option value="3">3 (table speed)</option></select>
+        </label>
+        <label>Length
+          <select id="drill-cards"><option value="26">Half a deck</option><option value="52" selected>One deck</option><option value="104">Two decks</option></select>
         </label>
         <label>Pace
           <select id="drill-pace">
-            <option value="manual" selected>Manual (space)</option>
-            <option value="2000">Slow (2s)</option>
-            <option value="1000">Medium (1s)</option>
-            <option value="500">Fast (0.5s)</option>
+            <option value="manual" selected>I turn the cards</option>
+            <option value="2000">Slow</option>
+            <option value="1000">Medium</option>
+            <option value="600">Fast</option>
           </select>
         </label>
-        <label><input type="checkbox" id="drill-hints"> Show card tags</label>
+        <label>Ask me
+          <select id="drill-checks"><option value="often">Every so often</option><option value="end">Only at the end</option></select>
+        </label>
+        <label class="check"><input type="checkbox" id="drill-hints"> Show card values</label>
         <button class="btn primary" id="drill-start">Start drill</button>
       </div>
     </div>
@@ -158,10 +166,10 @@
       <div class="drill-stage">
         <div id="drill-card-slot" class="cards-row center"></div>
         <div id="drill-tag" class="drill-tag hidden"></div>
-        <div id="drill-count-display" class="drill-count hidden">Count so far: <b>0</b></div>
+        <div id="drill-note" class="drill-count"></div>
       </div>
       <div class="drill-controls">
-        <button class="btn primary" id="drill-next">Next card <kbd>Space</kbd></button>
+        <button class="btn primary" id="drill-next">Next <kbd>Space</kbd></button>
         <button class="btn" id="drill-quit">End session</button>
       </div>
     </div>
@@ -258,7 +266,7 @@
   <section id="screen-gate" class="screen hidden">
     <div class="panel gate-panel">
       <div class="panel-title">🔒 The tables are earned here</div>
-      <p style="color:var(--muted);margin:8px 0 14px">Real money (even fake real money) comes after school. Finish the Story Mode path and the Lessons, and the tables unlock permanently.</p>
+      <p style="color:var(--muted);margin:8px 0 14px">Learn the whole chart first. Pass the first two chapters of Story Mode and the tables open for good.</p>
       <div id="gate-progress"></div>
       <div style="display:flex;gap:10px;justify-content:center;margin-top:16px">
         <button class="btn primary" data-goto="story">📖 Story Mode</button>
@@ -270,22 +278,23 @@
   <section id="screen-lab" class="screen hidden">
     <div class="panel config-panel">
       <div class="panel-title">🧮 Bankroll Lab</div>
-      <p style="color:var(--muted);margin:4px 0 10px">See what a bet spread does to YOUR bankroll before you sit down — expected value, risk of ruin, and how fast you might double. CVCX-lite, powered by this app's own engine.</p>
+      <p class="stage-rules">Is your bankroll big enough for the bets you want to make? Change anything and the answer updates.</p>
       <div class="config-row">
-        <label>Bankroll $<input type="number" id="lab-bankroll" value="5000" min="100" step="100"></label>
-        <label>Unit $<input type="number" id="lab-unit" value="5" min="5" step="5"></label>
-        <label>Max spread
-          <select id="lab-spread"><option>4</option><option>6</option><option>8</option><option selected>12</option><option>16</option><option>20</option></select>
+        <label>Bankroll $<input type="number" id="lab-bankroll" value="5000" min="100" step="100" inputmode="numeric"></label>
+        <label>Smallest bet $<input type="number" id="lab-unit" value="5" min="1" step="5" inputmode="numeric"></label>
+        <label>Biggest bet
+          <select id="lab-spread"><option value="1">Same as smallest</option><option value="4">4 units</option><option value="8">8 units</option><option value="12" selected>12 units</option><option value="16">16 units</option><option value="20">20 units</option></select>
         </label>
-        <label>Hands / hour
+        <label>Hands an hour
           <select id="lab-hph"><option>60</option><option selected>80</option><option>100</option></select>
         </label>
-        <label>Hands per sim
-          <select id="lab-rounds"><option>10000</option><option selected>25000</option><option>50000</option></select>
+        <label>Hours of play
+          <select id="lab-hours"><option>20</option><option selected>100</option><option>500</option><option>1000</option></select>
         </label>
-        <button class="btn primary" id="lab-run">Run simulation</button>
+        <label>At bad counts
+          <select id="lab-leave"><option value="stay">Bet the minimum</option><option value="leave">Sit out below −1</option></select>
+        </label>
       </div>
-      <p class="hint">Fixed units vs sizing your unit to the current roll (≈ roll ÷ 1000, floor at table min) — same shoes, same perfect-ish play, only the sizing differs.</p>
     </div>
     <div id="lab-results" class="panel"></div>
   </section>
@@ -313,8 +322,13 @@
         </label>
         <label><input type="checkbox" id="set-feedback" checked> Instant feedback after every move</label>
         <label><input type="checkbox" id="set-count" checked> Show count while playing</label>
-        <label><input type="checkbox" id="set-hints" checked> Coach hints</label>
-        <label><input type="checkbox" id="set-quiz" checked> Quiz me at every shuffle</label>
+        <label>Coach at the table
+          <select id="set-coach"><option value="ask">Let me decide first</option><option value="show">Always show the answer</option><option value="off">Off</option></select>
+        </label>
+        <label>Other players at the table
+          <select id="set-others"><option value="0">None</option><option value="1">One</option><option value="2">Two</option></select>
+        </label>
+        <label><input type="checkbox" id="set-quiz" checked> Check my count at shuffles, and while it is hidden</label>
         <label><input type="checkbox" id="set-sound" checked> Sound effects</label>
       </div>
       <div class="config-row">

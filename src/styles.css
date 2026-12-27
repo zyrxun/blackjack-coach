@@ -1169,3 +1169,87 @@ body[data-theme="festival"] .player-hand.result-win::after {
   -webkit-mask: radial-gradient(circle, transparent 38%, #000 40% 68%, transparent 70%); mask: radial-gradient(circle, transparent 38%, #000 40% 68%, transparent 70%);
 }
 @keyframes firework { 0% { transform: scale(0.1); opacity: 1; } 60% { opacity: 0.9; } 100% { transform: scale(1.25); opacity: 0; } }
+
+/* ==================== SCHOOL: characters, chapters, practice, lab ==================== */
+.portrait { width: 64px; height: 76px; object-fit: cover; object-position: 50% 22%; border-radius: 12px; border: 2px solid var(--gold); flex: none; background: var(--panel-alt); }
+.speech { display: flex; gap: 12px; align-items: flex-start; margin: 0 0 12px; text-align: left; }
+.speech-text { background: var(--panel-alt); border: 1px solid var(--panel-edge); border-radius: 4px 14px 14px 14px; padding: 9px 14px; flex: 1; max-width: 62ch; }
+.speech-text b { color: var(--gold-text); }
+.speech-text p { margin: 2px 0 0; line-height: 1.5; }
+.scene { max-width: 760px; margin: 0 auto 18px; }
+.story-resume { text-align: center; margin: 0 0 14px; }
+.chapter { max-width: 980px; margin: 0 auto 26px; }
+.chapter-head { display: flex; gap: 14px; align-items: center; text-align: left; }
+.chapter-head h2 { margin: 0; font-size: 1.25em; font-family: var(--font-display, inherit); }
+.chapter-head p { margin: 2px 0 0; color: var(--muted); }
+.teach-list { margin: 6px 0 14px; padding-left: 20px; max-width: 70ch; line-height: 1.5; }
+.teach-list li { margin: 7px 0; }
+.teach-list li::marker { color: var(--gold-text); }
+.stage-rules { color: var(--muted); margin: 6px 0 14px; max-width: 72ch; line-height: 1.5; }
+.unlock-note { font-weight: 700; color: var(--gold-text); }
+.watch-row { min-height: 170px; }
+#story-quiz .tray { margin: 12px auto; }
+
+/* discard tray: open box, the stack grows from the bottom */
+.tray { width: 116px; height: 168px; margin: 10px auto; border: 4px solid var(--card-ink); border-top: 0; border-radius: 0 0 8px 8px; background: rgba(255,255,255,0.22); display: flex; align-items: flex-end; padding: 0 5px; }
+body[data-theme="festival"] .tray, body[data-theme="classic"] .tray { border-color: #0b0e28; }
+.tray-cards { width: 100%; background: repeating-linear-gradient(180deg, #fffaf0 0 2px, #b9a98a 2px 3px); border-radius: 2px 2px 0 0; }
+
+.practice { background: var(--panel-alt); border: 1px solid var(--panel-edge); border-radius: 12px; padding: 14px 16px; margin: 16px 0; }
+.practice-q { font-weight: 700; margin: 0 0 10px; }
+.practice-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.practice-row input { width: 96px; font-size: 1.1em; padding: 9px 10px; border-radius: 9px; border: 1px solid var(--panel-edge); background: var(--panel); color: var(--text); }
+.practice-score { color: var(--muted); }
+.practice input[type="range"] { width: 100%; max-width: 420px; accent-color: var(--gold); height: 32px; }
+.practice .cards-row { min-height: 0; margin-bottom: 12px; }
+.mini .card.small { width: 54px; height: 76px; }
+.mini .card.small .corner.br, .seat .corner.br { display: none; }
+.quiz-note { min-height: 1.4em; margin: 6px 0 16px; color: var(--muted); }
+.quiz-note.ok, .quiz-done { color: var(--good); }
+.quiz-note.no { color: var(--bad); }
+.quiz-done { font-weight: 700; }
+.edge-bar { position: relative; height: 14px; max-width: 420px; background: var(--panel); border-radius: 7px; overflow: hidden; margin: 8px 0; }
+.edge-bar::after { content: ''; position: absolute; left: 50%; top: 0; bottom: 0; width: 2px; background: var(--text); }
+.edge-bar > div { position: absolute; top: 0; bottom: 0; }
+.config-row label.check { flex-direction: row; align-items: center; min-height: 40px; }
+
+/* other seats at the table */
+.other-seats { display: flex; gap: 22px; justify-content: center; flex-wrap: wrap; }
+.other-seats:empty { display: none; }
+.seat-cards { display: flex; justify-content: center; }
+.seat .card.small { width: 42px; height: 59px; border-radius: 5px; }
+.seat .card.small .face { border-radius: 5px; }
+.seat .card.small + .card.small { margin-left: -14px; }
+.seat .card .pip { font-size: 1em; }
+.seat .card .corner { font-size: 0.72em; top: 2px; left: 3px; padding: 1px 2px; }
+.seat-name { font-size: 0.8em; text-align: center; color: var(--felt-meta); margin-top: 3px; }
+
+/* bankroll lab */
+.config-row input[type="number"] { width: 118px; background: var(--panel-alt); color: var(--text); border: 1px solid var(--panel-edge); border-radius: 8px; padding: 9px 10px; font-size: 1em; }
+.lab-verdict { font-size: 1.1em; line-height: 1.5; font-weight: 600; border-left: 5px solid var(--gold); padding: 4px 0 4px 14px; margin: 0 0 18px; max-width: 70ch; }
+.lab-verdict.good { border-color: var(--good); }
+.lab-verdict.bad { border-color: var(--bad); }
+.lab-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 14px; margin-bottom: 8px; }
+.lab-stat { display: flex; flex-direction: column; }
+.lab-stat span, .lab-stat small { color: var(--muted); }
+.lab-stat b { font-size: 1.3em; }
+.lab-chart svg { width: 100%; height: auto; display: block; }
+.lab-chart text { fill: var(--muted); font-size: 12px; }
+.lab-chart .grid { stroke: var(--panel-edge); }
+.lab-chart polyline { fill: none; stroke-linejoin: round; }
+.lab-chart .path { stroke: var(--muted); opacity: 0.38; }
+.lab-chart .broke { stroke: var(--bad); opacity: 0.7; }
+.lab-chart .mid { stroke: var(--gold); stroke-width: 3.5; }
+.lab-chart .start { stroke: var(--text); stroke-dasharray: 5 5; opacity: 0.7; }
+.lab-key { display: flex; gap: 6px 18px; flex-wrap: wrap; font-size: 0.85em; color: var(--muted); }
+.lab-key span::before { content: ''; display: inline-block; width: 18px; height: 3px; margin-right: 6px; vertical-align: middle; background: var(--muted); }
+.lab-key .k-mid::before { background: var(--gold); }
+.lab-key .k-broke::before { background: var(--bad); }
+.lab-key .k-start::before { background: repeating-linear-gradient(90deg, var(--text) 0 4px, transparent 4px 7px); }
+.lab-table tr.plus td:nth-child(3), .lab-table tr.plus td:last-child { color: var(--good); font-weight: 700; }
+@media (max-width: 760px) {
+  .portrait { width: 52px; height: 62px; }
+  .speech { gap: 9px; }
+  .lab-chart text { font-size: 19px; }
+  .seat .card.small { width: 36px; height: 51px; }
+}

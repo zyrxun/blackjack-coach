@@ -1,20 +1,22 @@
-// story.js — Story Mode: a learning path from first hand to card counter.
-// Stage teach panels -> focused challenges -> stars -> next stage unlocks.
+// story.js — Story Mode: a crew of card counters trains you to beat the Moon Table.
+// Scene -> what to know -> challenge -> stars -> next stage unlocks.
 import {
-  STAGES, scenarioMatches, starsFor, makeCountSequence, choiceSet,
-  trueCountAnswer, betAnswer,
+  STAGES, CHAPTERS, CAST, PROLOGUE, PLAY_GATE, starsFor, makeCountSequence, choiceSet, dealScenario,
+  trueCountAnswer, makeTrueCount, betAnswer, makeBet, UNIT_CHOICES, makeTray, makeInsurance,
+  makeDeviation, makeShoeRounds, expectedPlay,
 } from '../engine/curriculum.js';
-import { basicStrategy, withDeviations, randomScenario, scenarioKey, ACTION_NAMES } from '../engine/strategy.js';
+import { scenarioKey, ACTION_NAMES } from '../engine/strategy.js';
 import { isDue, byWeakness, grade, scenarioForKey } from '../engine/spaced.js';
 import { handValue, isPair } from '../engine/hand.js';
 import { tagFor } from '../engine/count.js';
-import { cardNode, el, flipUp } from './cards.js';
-import { load, save } from './store.js';
-import { whyText } from './trainer.js';
+import { cardNode, el, flipUp, speech, trayNode, signed } from './cards.js';
+import { save } from './store.js';
+import { whyText, deviationText, handLabel, prettyKey } from './explain.js';
 
 let state = null;
 let session = null;
 const $ = id => document.getElementById(id);
+const fill = (id, ...kids) => $(id).replaceChildren(...kids.filter(Boolean));
 
 export function initStory(stateRef) {
   state = stateRef;
@@ -31,49 +33,52 @@ export function initStory(stateRef) {
 }
 
 export function storyIsActive() {
-  return session && session.running;
+  return !!(session && session.running);
 }
 
 // debug hook (used by automated verification)
 window.__storyDbg = () => session && {
-  kind: session.kind, idx: session.idx, target: session.target,
-  awaiting: session.awaiting, stage: session.stage.id,
+  stage: session.stage.id, idx: session.idx, target: session.target, awaiting: session.awaiting,
+  type: session.step?.type, expected: session.step?.expected, options: session.step?.options,
 };
 
 export function storyComplete() {
-  return unlockedThrough() >= STAGES.length;
+  return STAGES.every(s => starsSaved(s.id) >= 1);
+}
+export function chartPassed() {
+  return starsSaved(PLAY_GATE) >= 1;
 }
 
 function onKey(e) {
-  if (!storyIsActive()) return;
-  if ($('screen-story').classList.contains('hidden')) return;
-  if (session.kind !== 'hands') return;
+  if (!storyIsActive() || $('screen-story').classList.contains('hidden')) return;
   if (!session.awaiting) {
-    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); advance(); }
+    if ((e.key === 'Enter' || e.key === ' ') && session.answered) { e.preventDefault(); advance(); }
     return;
   }
-  const map = { h: 'H', s: 'S', d: 'D', p: 'P', r: 'R' };
-  if (map[e.key.toLowerCase()]) { e.preventDefault(); answer(map[e.key.toLowerCase()]); }
+  if (session.step.type === 'hand') {
+    const act = { h: 'H', s: 'S', d: 'D', p: 'P', r: 'R' }[e.key.toLowerCase()];
+    if (act) { e.preventDefault(); answer(act); }
+  } else {
+    const v = session.step.options[Number(e.key) - 1];
+    if (v !== undefined) { e.preventDefault(); answer(v); }
+  }
 }
 
 // ---- cumulative "what you've learned" drawer -------------------------------
 let tipsOpen = typeof window !== 'undefined' && window.matchMedia('(min-width: 1100px)').matches;
 
 function renderTips() {
-  const through = unlockedThrough();
-  const n = Math.min(through + 1, STAGES.length); // completed stages + the one in progress
-  $('story-tips-toggle').textContent = tipsOpen ? '✕ hide tips' : `📘 Tips · ${n}`;
+  const through = Math.min(unlockedThrough(), STAGES.length - 1);
+  const known = STAGES.filter((s, i) => i <= through || starsSaved(s.id));
+  $('story-tips-toggle').textContent = tipsOpen ? '✕ hide tips' : `📘 Tips · ${known.length}`;
   $('story-tips').classList.toggle('hidden', !tipsOpen);
   if (!tipsOpen) return;
-  const blocks = STAGES.slice(0, n).map((st, i) =>
-    el('div', { class: `learned-stage${i === through ? ' current' : ''}` },
-      el('div', { class: 'learned-title' }, `${st.icon} ${st.title}`,
-        el('span', { class: 'stars' }, starsSaved(st.id) ? '★'.repeat(starsSaved(st.id)) + '☆'.repeat(3 - starsSaved(st.id)) : '')),
-      el('ul', {}, ...st.teach.map(t => el('li', {}, t))),
-    ));
   $('story-tips').replaceChildren(
     el('div', { class: 'panel-title' }, 'What you’ve learned'),
-    ...blocks,
+    ...known.map(st => el('div', { class: `learned-stage${st === STAGES[through] ? ' current' : ''}` },
+      el('div', { class: 'learned-title' }, `${st.icon} ${st.title}`,
+        el('span', { class: 'stars' }, starsSaved(st.id) ? starText(starsSaved(st.id)) : '')),
+      el('ul', {}, ...st.teach.map(t => el('li', {}, t))))),
   );
 }
 
@@ -86,6 +91,8 @@ export function enterStory() {
   renderTips();
 }
 
+const starText = n => '★'.repeat(n) + '☆'.repeat(3 - n);
+
 function starsSaved(id) {
   return (state.stats.story && state.stats.story[id]) || 0;
 }
@@ -93,362 +100,390 @@ function starsSaved(id) {
 function unlockedThrough() {
   let i = 0;
   while (i < STAGES.length && starsSaved(STAGES[i].id) >= 1) i++;
-  return i; // STAGES[i] is the furthest playable stage
+  return i; // STAGES[i] is the next stage to pass
+}
+
+function isOpen(i) {
+  return i === 0 || starsSaved(STAGES[i].id) > 0 || starsSaved(STAGES[i - 1].id) > 0;
+}
+
+export function storyProgress() {
+  return { done: STAGES.filter(s => starsSaved(s.id)).length, total: STAGES.length };
 }
 
 function renderPath() {
-  const done = unlockedThrough();
+  const { done, total } = storyProgress();
+  const next = STAGES[unlockedThrough()];
   const totalStars = STAGES.reduce((n, s) => n + starsSaved(s.id), 0);
-  const cards = STAGES.map((st, i) => {
-    const locked = i > done;
-    const stars = starsSaved(st.id);
-    return el('button', { class: `stage-card${locked ? ' locked' : ''}`, disabled: locked, onclick: () => openStage(st) },
-      el('span', { class: 'stage-icon' }, locked ? '🔒' : st.icon),
-      el('span', { class: 'stage-name' }, `${i + 1}. ${st.title}`),
-      el('span', { class: 'stage-blurb' }, locked ? 'Finish the previous stage' : st.blurb),
-      el('span', { class: 'stars' }, locked ? '' : '★'.repeat(stars) + '☆'.repeat(3 - stars)),
-    );
-  });
-  $('story-list').replaceChildren(
+  $('story-list').classList.remove('hidden');
+  fill('story-list',
     el('div', { class: 'menu-wrap page-head' },
       el('h1', {}, 'Story Mode'),
-      el('p', { class: 'tagline' }, done >= STAGES.length
-        ? `🏆 All ${STAGES.length} stages complete — you're a card counter. ${totalStars}/${STAGES.length * 3} stars.`
-        : `From your first hard 12 to betting a rich shoe. ${done}/${STAGES.length} stages · ${totalStars}/${STAGES.length * 3} stars.`),
-      el('div', { class: 'story-path' }, ...cards),
-      el('button', { class: 'btn', style: 'margin-top:16px', onclick: () => $('btn-home').click() }, 'Back to menu'),
-    ),
+      el('p', { class: 'tagline' }, done >= total
+        ? `You beat the Moon Table. ${totalStars} of ${total * 3} stars.`
+        : `Train with the crew, then beat the Moon Table. ${done} of ${total} stages · ${totalStars} of ${total * 3} stars.`)),
+    done === 0
+      ? el('div', { class: 'panel scene' }, ...PROLOGUE.map(([who, line]) => speech(CAST[who], line)),
+          el('button', { class: 'btn primary', onclick: () => openStage(STAGES[0]) }, 'Start training'))
+      : next ? el('div', { class: 'story-resume' },
+          el('button', { class: 'btn primary', onclick: () => openStage(next) }, `Continue: ${next.title}`)) : null,
+    ...CHAPTERS.map((ch, n) => {
+      const host = CAST[ch.host];
+      return el('section', { class: 'chapter' },
+        el('div', { class: 'chapter-head' },
+          el('img', { class: 'portrait', src: `src/assets/anime/${host.art}.svg`, alt: '' }),
+          el('div', {},
+            el('h2', {}, `${n + 1}. ${ch.title}`),
+            el('p', {}, `${host.name} ${host.role}. ${ch.blurb}`))),
+        el('div', { class: 'story-path' }, ...STAGES.map((st, i) => {
+          if (st.chapter !== ch.id) return null;
+          const open = isOpen(i), stars = starsSaved(st.id);
+          return el('button', { class: `stage-card${open ? '' : ' locked'}`, disabled: !open, onclick: () => openStage(st) },
+            el('span', { class: 'stage-icon' }, open ? st.icon : '🔒'),
+            el('span', { class: 'stage-name' }, `${i + 1}. ${st.title}`),
+            el('span', { class: 'stage-blurb' }, st.blurb),
+            el('span', { class: 'stars' }, open ? starText(stars) : ''));
+        })));
+    }),
   );
+}
+
+function describe(c) {
+  switch (c.kind) {
+    case 'hands': return `${c.count} hands${c.grade === 'deviations' ? ', each with a true count' : ''}`;
+    case 'count': return `${c.seqs} runs of ${c.cardsPer} cards. Give the running count after each`;
+    case 'decks': return `${c.count} trays to read`;
+    case 'truecount': return `${c.count} divisions`;
+    case 'bet': return `${c.count} bets to size`;
+    case 'insurance': return `${c.count} insurance offers`;
+    default: return `${c.rounds} rounds, four decisions each`;
+  }
 }
 
 function openStage(st) {
   hideRun();
   $('story-list').classList.add('hidden');
   $('story-summary').classList.add('hidden');
-  const c = st.challenge;
-  const what = c.kind === 'hands' ? `${c.count} hands${c.grade === 'deviations' ? ', played with a live true count' : ''}`
-    : c.kind === 'count' ? `${c.seqs} quick card sequences — name the running count`
-    : c.kind === 'truecount' ? `${c.items.length} true-count questions`
-    : `${c.items.length} bet-sizing questions`;
   $('story-stage').replaceChildren(
     el('div', { class: 'panel-title' }, `${st.icon} ${st.title}`),
-    el('p', { style: 'color:var(--muted);margin:6px 0 12px' }, st.blurb),
-    ...st.teach.map(t => el('p', { class: 'tip-line' }, '💡 ', t)),
-    el('p', { style: 'margin:12px 0 4px;font-weight:700' }, 'Your challenge'),
-    el('p', { style: 'color:var(--muted);margin:0 0 12px' }, `${what} · pass at 75% to unlock the next stage (85% = ★★, 95% = ★★★)`),
+    ...st.scene.map(([who, line]) => speech(CAST[who], line)),
+    el('ul', { class: 'teach-list' }, ...st.teach.map(t => el('li', {}, t))),
+    el('p', { class: 'stage-rules' }, `${describe(st.challenge)}. Get 75% right to pass, 85% for two stars, 95% for three.`),
     el('div', { style: 'display:flex;flex-wrap:wrap;gap:10px' },
-      el('button', { class: 'btn primary', onclick: () => startChallenge(st) }, 'Start challenge'),
-      el('button', { class: 'btn', onclick: enterStory }, 'Back to path'),
-    ),
+      el('button', { class: 'btn primary', onclick: () => startChallenge(st) }, 'Start'),
+      el('button', { class: 'btn', onclick: enterStory }, 'Back to path')),
   );
   $('story-stage').classList.remove('hidden');
+  window.scrollTo(0, 0);
   renderTips();
 }
 
 // ---- challenge runner -------------------------------------------------------
+// Every question is a step: a hand to play, or a multiple-choice question that
+// may start by dealing cards to watch.
 function startChallenge(st) {
-  clearTimers();
+  const c = st.challenge;
   session = {
-    running: true, awaiting: false, stage: st, kind: st.challenge.kind,
-    idx: 0, target: st.challenge.kind === 'count' ? st.challenge.seqs : st.challenge.kind === 'hands' ? st.challenge.count : st.challenge.items.length,
-    correct: 0, missed: [], cur: null, timers: [],
-    t0: Date.now(),
+    running: true, awaiting: false, answered: false, stage: st, idx: 0,
+    target: c.kind === 'count' ? c.seqs : c.kind === 'shoe' ? c.rounds * 4 : c.count,
+    correct: 0, missed: [], retry: [], step: null, timers: [], streak: 0, bestStreak: 0,
+    rounds: c.kind === 'shoe' ? makeShoeRounds(c.rounds) : null, t0: Date.now(),
   };
   $('story-list').classList.add('hidden');
   $('story-stage').classList.add('hidden');
   $('story-summary').classList.add('hidden');
   $('story-run').classList.remove('hidden');
-  $('story-actions').classList.toggle('hidden', st.challenge.kind !== 'hands');
+  if (tipsOpen) { tipsOpen = false; } // no peeking at the answers mid-challenge
   renderTips();
-  if (st.challenge.kind === 'hands') { hideQuiz(); nextHand(); }
-  else { showQuiz(); nextQuestion(); }
+  window.scrollTo(0, 0);
+  nextStep();
 }
 
 function hideRun() {
   if (session) clearTimers();
   session = null;
   $('story-run').classList.add('hidden');
-  $('story-quiz').classList.add('hidden');
-  $('story-dealer').replaceChildren();
-  $('story-player').replaceChildren();
+  ['story-quiz', 'story-dealer', 'story-player'].forEach(id => $(id).replaceChildren());
 }
 
-function showQuiz() {
-  $('story-quiz').classList.remove('hidden');
-  $('story-dealer').parentElement.querySelectorAll('.area-label').forEach(n => n.classList.add('hidden'));
-  $('story-dealer').classList.add('hidden');
-  $('story-player').classList.add('hidden');
-  $('story-hand-total').classList.add('hidden');
-}
-function hideQuiz() {
-  $('story-quiz').classList.add('hidden');
-  $('story-quiz').replaceChildren();
-  $('story-dealer').parentElement.querySelectorAll('.area-label').forEach(n => n.classList.remove('hidden'));
-  $('story-dealer').classList.remove('hidden');
-  $('story-player').classList.remove('hidden');
-  $('story-hand-total').classList.remove('hidden');
-}
+const handStep = (h, extra = {}) => ({ type: 'hand', tc: null, surrender: true, ...h, ...extra });
+const ask = (q, options, expected, why, extra = {}) => ({ type: 'choice', q, options, expected, why, label: signed, ...extra });
 
-function genHand() {
-  const filter = session.stage.challenge.filter;
-  // forgetting curve: on mixed stages, overdue scenarios resurface half the time
-  if (filter.kind === 'any') {
-    const due = Object.entries(state.stats.strategy)
-      .filter(([, v]) => isDue(v))
-      .sort(([, a], [, b]) => byWeakness(a, b));
-    if (due.length && Math.random() < 0.5) {
-      const s = scenarioForKey(due[0][0]);
-      if (s) return s;
-    }
+function tcWhy(rc, decks, tc) {
+  const raw = Math.round(100 * rc / decks) / 100;
+  return `${signed(rc)} ÷ ${decks} = ${signed(raw)}${Number.isInteger(raw) ? '' : `, rounded down to ${signed(tc)}`}.`;
+}
+function betWhy(tc, units) {
+  return tc === 1 ? 'You are barely ahead at +1. Not enough to raise yet, so bet one unit.'
+    : tc < 1 ? 'The house is ahead at 0 or lower, so bet one unit.'
+    : `${signed(tc)} calls for ${units} units. The ramp: +2 is 2, +3 is 4, +4 is 8, +5 and up is 12.`;
+}
+const unitLabel = v => `${v} unit${v === 1 ? '' : 's'}`;
+const tagList = cards => {
+  const side = want => cards.filter(c => tagFor(c.rank) === want).map(c => c.rank);
+  const low = side(1), high = side(-1);
+  return `Low: ${low.join(' ') || 'none'} (${signed(low.length)}). High: ${high.join(' ') || 'none'} (${signed(-high.length)})`;
+};
+
+function makeStep() {
+  const { challenge: c } = session.stage;
+  const i = session.idx;
+  if (c.kind === 'hands') {
+    const back = session.retry.findIndex(r => i - r.at >= 3);
+    if (back >= 0) return handStep(session.retry.splice(back, 1)[0].hand, { again: true });
+    if (c.grade === 'deviations') return handStep(makeDeviation(c.plays), { graded: 'count' });
+    return handStep(genHand(c.filter), { surrender: c.surrender !== false });
   }
-  for (let i = 0; i < 400; i++) {
-    const s = randomScenario();
-    if (scenarioMatches(s, filter)) return s;
-  }
-  return randomScenario();
-}
-
-function nextHand() {
-  if (!session || session.idx >= session.target) { finish(); return; }
-  clearTimers();
-  session.cur = genHand();
-  session.tc = session.stage.challenge.grade === 'deviations'
-    ? session.stage.challenge.tcScript[session.idx % session.stage.challenge.tcScript.length]
-    : null;
-  const { cards, dealerUp } = session.cur;
-  const { total, soft } = handValue(cards);
-  const dealer = cardNode(dealerUp, { faceDown: true });
-  const c1 = cardNode(cards[0], { faceDown: true });
-  const c2 = cardNode(cards[1], { faceDown: true });
-  $('story-dealer').replaceChildren(dealer);
-  $('story-player').replaceChildren(c1, c2);
-  [c1, c2, dealer].forEach(flipUp);
-  $('story-hand-total').textContent =
-    (isPair(cards) ? `Pair ${cards[0].rank},${cards[1].rank} — ` : soft ? 'Soft ' : 'Hard ') + total;
-  const banner = $('story-count-banner');
-  if (session.tc === null) banner.classList.add('hidden');
-  else {
-    banner.classList.remove('hidden');
-    banner.textContent = `True count: ${session.tc >= 0 ? '+' : ''}${session.tc}`;
-  }
-  $('story-verdict').textContent = '';
-  $('story-verdict').className = '';
-  $('story-why').textContent = '';
-  $('story-next').style.display = 'none';
-  document.querySelectorAll('#story-actions .btn.action').forEach(b => {
-    b.disabled = false;
-    b.classList.remove('right', 'wrong');
-    if (b.dataset.action === 'P' && !isPair(cards)) b.disabled = true;
-  });
-  session.awaiting = true;
-  renderProgress();
-}
-
-// ---- question kinds (count / truecount / bet) ------------------------------
-function nextQuestion() {
-  if (!session || session.idx >= session.target) { finish(); return; }
-  clearTimers();
-  const c = session.stage.challenge;
-  const banner = $('story-count-banner');
-  banner.classList.add('hidden');
-  $('story-verdict').textContent = '';
-  $('story-verdict').className = '';
-  $('story-why').textContent = '';
-  $('story-next').style.display = 'none';
-
   if (c.kind === 'count') {
-    session.seq = makeCountSequence(Math.random, c.cardsPer);
-    const row = el('div', { class: 'cards-row center' },
-      ...session.seq.cards.map(card => cardNode(card, { faceDown: true })));
-    const q = el('div', { class: 'quiz-question' }, 'Watch the cards…');
-    $('story-quiz').replaceChildren(row, q);
-    session.seq.cards.forEach((card, i) => {
-      session.timers.push(setTimeout(() => {
-        const node = row.children[i];
-        node.classList.add('up');
-        q.textContent = `Card ${i + 1}/${c.cardsPer} — keep counting…`;
-      }, 350 + i * 550));
-    });
-    session.timers.push(setTimeout(() => askCount(row, q), 350 + c.cardsPer * 550 + 250));
-  } else if (c.kind === 'truecount') {
-    const item = c.items[session.idx];
-    const exp = trueCountAnswer(item);
-    session.cur = { exp, why: `True count = running count ÷ decks remaining, rounded down: ${fmtN(item.rc)} ÷ ${item.decks} = ${fmtN(exp)}.` };
-    renderQuizChoices(`${fmtN(item.rc)} running · ${item.decks} deck${item.decks > 1 ? 's' : ''} left — true count?`,
-      choiceSet(exp, 2, -12), v => (v === exp ? `✓ ${fmtN(exp)}` : `✗ ${fmtN(v)} — correct is ${fmtN(exp)}`));
-  } else if (c.kind === 'bet') {
-    const item = c.items[session.idx];
-    const exp = betAnswer(item);
-    session.cur = { exp, why: `At TC ${fmtN(item.tc)}: bet ${exp} unit${exp > 1 ? 's' : ''}. The 1–12 ramp: TC ≤ +1 → 1 unit, +2 → 2, +3 → 4, +4 → 8, +5 or more → 12.` };
-    renderQuizChoices(`True count ${fmtN(item.tc)} — how many units ($5 each)?`,
-      choiceSet(exp, 2, 1), v => (v === exp ? `✓ ${exp} unit${exp === 1 ? '' : 's'}` : `✗ ${v} units — correct is ${exp}`),
-      false, String);
+    const { cards, expected } = makeCountSequence(Math.random, c.cardsPer);
+    return ask('What is the running count?', choiceSet(expected), expected, `${tagList(cards)}. Total ${signed(expected)}.`,
+      { watch: cards, group: c.group, ms: c.ms, miss: 'Running count' });
   }
-  session.awaiting = true;
+  if (c.kind === 'decks') {
+    const { left, total } = makeTray();
+    let start = left - Math.floor(Math.random() * 4);
+    while (start < 0.5) start++;
+    while (start + 3 > total) start--;
+    const options = [0, 1, 2, 3].map(k => start + k);
+    return ask(`A ${total}-deck shoe. About how many decks are left?`, options, left,
+      `The stack is about ${total - left} deck${total - left === 1 ? '' : 's'} high, so ${total} − ${total - left} = ${left} left.`,
+      { node: () => trayNode(left, total), label: String, miss: 'Decks left' });
+  }
+  if (c.kind === 'truecount') {
+    const item = makeTrueCount(), exp = trueCountAnswer(item);
+    return ask(`Running count ${signed(item.rc)}, ${item.decks} deck${item.decks === 1 ? '' : 's'} left. True count?`,
+      choiceSet(exp), exp, tcWhy(item.rc, item.decks, exp), { miss: `${signed(item.rc)} with ${item.decks} left` });
+  }
+  if (c.kind === 'bet') {
+    const item = makeBet(Math.random, i), exp = betAnswer(item);
+    return ask(`True count ${signed(item.tc)}. How much do you bet?`, UNIT_CHOICES, exp, betWhy(item.tc, exp),
+      { label: unitLabel, miss: `Bet at ${signed(item.tc)}` });
+  }
+  if (c.kind === 'insurance') {
+    const q = makeInsurance(Math.random, i);
+    return ask(`True count ${signed(q.tc)}. ${handValue(q.cards).total === 21 ? 'Take even money' : 'Take insurance'}?`,
+      [1, 0], q.take ? 1 : 0,
+      q.take ? `At ${signed(q.tc)}, more than a third of the cards left are tens, so the bet makes money. Your hand has nothing to do with it.`
+        : `At ${signed(q.tc)}, fewer than a third of the cards left are tens, so it loses money. Your hand has nothing to do with it.`,
+      { label: v => (v ? 'Yes, take it' : 'No'), hand: q, miss: `Insurance at ${signed(q.tc)}` });
+  }
+  // the Moon Table: count, convert, bet, play
+  const r = session.rounds[Math.floor(i / 4)], part = i % 4, round = `Round ${Math.floor(i / 4) + 1}`;
+  if (part === 0) {
+    return ask('What is the running count now?', choiceSet(r.rc), r.rc, `${tagList(r.seen)}. From ${signed(r.start)} to ${signed(r.rc)}.`,
+      { watch: r.seen, group: 2, ms: 1200, banner: `${round} · running count starts at ${signed(r.start)}`, miss: `${round}: running count` });
+  }
+  if (part === 1) {
+    return ask(`Running count ${signed(r.rc)}. Read the tray. True count?`, choiceSet(r.tc), r.tc,
+      `About ${r.left} decks left. ${tcWhy(r.rc, r.left, r.tc)}`, { node: () => trayNode(r.left), banner: round, miss: `${round}: true count` });
+  }
+  if (part === 2) {
+    const exp = betAnswer(r);
+    return ask(`True count ${signed(r.tc)}. Your bet?`, UNIT_CHOICES, exp, betWhy(r.tc, exp), { label: unitLabel, banner: round, miss: `${round}: bet` });
+  }
+  return handStep(r.hand, { graded: 'count', banner: `${round} · true count ${signed(r.tc)}` });
+}
+
+function genHand(filter) {
+  // forgetting curve: on mixed stages, overdue hands resurface a third of the time
+  if (filter.kind === 'any' && Math.random() < 0.34) {
+    const due = Object.entries(state.stats.strategy).filter(([, v]) => isDue(v)).sort(([, a], [, b]) => byWeakness(a, b));
+    const s = due.length && scenarioForKey(due[Math.floor(Math.random() * Math.min(5, due.length))][0]);
+    if (s) return s;
+  }
+  return dealScenario(filter);
+}
+
+function nextStep() {
+  if (!session) return;
+  clearTimers();
+  if (session.idx >= session.target) {
+    // hands missed near the end get one ungraded second look
+    if (!session.retry.length) { finish(); return; }
+    session.step = handStep(session.retry.shift().hand, { again: true, practice: true });
+  } else session.step = makeStep();
+  const s = session.step;
+  session.answered = false;
+  $('story-verdict').textContent = '';
+  $('story-verdict').className = '';
+  $('story-why').textContent = '';
+  $('story-next').style.display = 'none';
+  const isHand = s.type === 'hand';
+  const cards = isHand ? s : s.hand;
+  $('story-actions').classList.toggle('hidden', !isHand);
+  $('story-quiz').classList.toggle('hidden', isHand);
+  document.querySelector('#story-run .trainer-stage').querySelectorAll('.area-label, #story-dealer, #story-player')
+    .forEach(n => n.classList.toggle('hidden', !cards));
+  const banner = s.again ? (s.practice ? 'You missed this one earlier. No score, just practice.' : 'You missed this one earlier. Try again.')
+    : s.banner || (s.tc !== null && s.tc !== undefined ? `True count ${signed(s.tc)}` : '');
+  $('story-count-banner').textContent = s.again && s.tc !== null ? `${banner} True count ${signed(s.tc)}.` : banner;
+  $('story-count-banner').classList.toggle('hidden', !$('story-count-banner').textContent);
+  if (cards) showHand(cards);
+  if (isHand) prepareHand(s);
+  else prepareChoice(s);
   renderProgress();
 }
 
-function askCount(row, q) {
-  const exp = session.seq.expected;
-  const cardsTxt = session.seq.cards.map(c => `${c.rank}${tagFor(c.rank) >= 0 ? '+' : ''}${tagFor(c.rank)}`).join(' ');
-  session.cur = { exp, why: `Tags: ${cardsTxt} → running count ${fmtN(exp)}.` };
-  renderQuizChoices('What is the running count?', choiceSet(exp, 2, -12),
-    v => (v === exp ? `✓ ${fmtN(exp)}` : `✗ ${fmtN(v)} — correct is ${fmtN(exp)}`), true);
-  q.textContent = 'Checkpoint!';
-  row.querySelectorAll('.card').forEach(n => n.classList.add('dim'));
+function showHand({ cards, dealerUp }) {
+  const nodes = cards.map(c => cardNode(c, { faceDown: true }));
+  const dealer = cardNode(dealerUp, { faceDown: true });
+  $('story-dealer').replaceChildren(dealer);
+  $('story-player').replaceChildren(...nodes);
+  [...nodes, dealer].forEach(flipUp);
+  $('story-hand-total').textContent = handLabel(cards);
 }
 
-function renderQuizChoices(question, options, verdictFn, keepStage = false, labelFn = fmtN) {
-  session.verdictFn = verdictFn;
+function prepareHand(s) {
+  const two = s.cards.length === 2;
+  const allowed = { H: true, S: true, D: two, P: isPair(s.cards), R: two && s.surrender };
+  document.querySelectorAll('#story-actions .btn.action').forEach(b => {
+    b.disabled = !allowed[b.dataset.action];
+    b.classList.remove('right', 'wrong');
+  });
+  const r = expectedPlay(s, s.graded === 'count' ? s.tc : null, { surrender: s.surrender });
+  s.expected = r.action;
+  s.deviation = r.deviation;
+  s.basic = expectedPlay(s, null, { surrender: s.surrender }).action;
+  session.awaiting = true;
+}
+
+function prepareChoice(s) {
   const quiz = $('story-quiz');
-  if (!keepStage) quiz.replaceChildren();
-  let q = quiz.querySelector('.quiz-question');
-  if (!q) { q = el('div', { class: 'quiz-question' }); quiz.prepend(q); }
-  q.textContent = question;
-  quiz.append(el('div', { class: 'quiz-choices' },
-    ...options.map(v => el('button', { class: 'btn action', 'data-choice': v }, labelFn(v)))));
-  session.options = options;
+  const q = el('div', { class: 'quiz-question' }, s.watch ? 'Watch the cards…' : s.q);
+  const stage = el('div', { class: 'cards-row center watch-row' });
+  quiz.replaceChildren(...(s.watch ? [stage] : s.node ? [s.node()] : []), q);
+  const showOptions = () => {
+    q.textContent = s.q;
+    quiz.append(el('div', { class: 'quiz-choices' }, ...s.options.map(v =>
+      el('button', { class: 'btn action', 'data-choice': v }, s.label(v)))));
+    session.awaiting = true;
+  };
+  if (!s.watch) { showOptions(); return; }
+  const groups = [];
+  for (let i = 0; i < s.watch.length; i += s.group) groups.push(s.watch.slice(i, i + s.group));
+  groups.forEach((g, i) => session.timers.push(setTimeout(() => {
+    stage.replaceChildren(...g.map(c => cardNode(c)));
+    q.textContent = `${Math.min((i + 1) * s.group, s.watch.length)} of ${s.watch.length} cards`;
+  }, 500 + i * s.ms)));
+  session.timers.push(setTimeout(() => {
+    stage.replaceChildren(...groups[0].map(c => cardNode(c, { faceDown: true }))); // no recounting
+    showOptions();
+  }, 500 + groups.length * s.ms));
 }
 
 // ---- grading ----------------------------------------------------------------
-function answer(act) {
+function answer(v) {
   if (!session || !session.awaiting) return;
+  const s = session.step;
+  const buttons = document.querySelectorAll(s.type === 'hand' ? '#story-actions .btn.action' : '#story-quiz [data-choice]');
+  const valueOf = b => (s.type === 'hand' ? b.dataset.action : Number(b.dataset.choice));
+  if ([...buttons].find(b => valueOf(b) === v)?.disabled) return;
   session.awaiting = false;
-  let ok, why, verdict, expected, dev = null, basic;
-  if (session.kind === 'hands') {
-    const { cards, dealerUp } = session.cur;
-    const opts = { das: true, canDouble: true, canSplit: isPair(cards), canSurrender: true };
-    basic = basicStrategy(cards, dealerUp, opts);
-    if (session.stage.challenge.grade === 'deviations') {
-      const r = withDeviations(cards, dealerUp, session.tc, opts);
-      expected = r.action;
-      dev = r.deviation;
-    } else expected = basic;
-    ok = act === expected;
-    const key = scenarioKey(cards, dealerUp);
-    const m = grade(state.stats.strategy[key] || { seen: 0, right: 0 }, ok);
-    m.seen = (m.seen || 0) + 1;
-    if (ok) m.right = (m.right || 0) + 1;
-    state.stats.strategy[key] = m;
-    save(state);
-    if (ok) {
-      verdict = dev ? `✓ Deviation — ${ACTION_NAMES[expected]}` : `✓ Perfect — ${ACTION_NAMES[expected]}`;
-    } else {
-      verdict = `✗ ${ACTION_NAMES[act]} — correct play is ${ACTION_NAMES[expected]}`;
-      session.missed.push({ key: `${key}${dev ? ` @ TC${session.tc >= 0 ? '+' : ''}${session.tc}` : ''}`, label: prettyKey(key), expected: ACTION_NAMES[expected] });
+  session.answered = true;
+  const ok = v === s.expected;
+  let verdict, why;
+  if (s.type === 'hand') {
+    if (s.graded !== 'count') recordHand(s, ok);
+    const name = ACTION_NAMES[s.expected];
+    verdict = ok ? `✓ ${name}` : `✗ ${ACTION_NAMES[v]}. The right play is ${name}.`;
+    why = s.deviation ? deviationText(s.deviation, s.expected, s.basic, s.tc)
+      : (s.graded === 'count' ? 'The count does not change this one. ' : '') + whyText(s, s.expected);
+    if (!ok && !s.practice) {
+      session.missed.push({ label: `${prettyKey(scenarioKey(s.cards, s.dealerUp))}${s.graded === 'count' ? ` at ${signed(s.tc)}` : ''}`, expected: name });
+      if (!s.again && !session.rounds) session.retry.push({ hand: { ...s, again: false }, at: session.idx });
     }
-    why = dev
-      ? `Basic strategy says ${ACTION_NAMES[basic]}, but at true count ${fmtN(session.tc)} the “${dev.name}” index kicks in (TC ≥ ${dev.index}): ${ACTION_NAMES[expected]}.`
-      : whyText(session.cur, expected);
-    document.querySelectorAll('#story-actions .btn.action').forEach(b => {
-      b.disabled = true;
-      if (b.dataset.action === expected) b.classList.add('right');
-      else if (b.dataset.action === act) b.classList.add('wrong');
-    });
   } else {
-    expected = session.cur.exp;
-    ok = act === expected;
-    verdict = session.verdictFn(act);
-    why = session.cur.why;
-    if (!ok) session.missed.push({ key: String(session.idx), label: session.cur.label || 'question', expected: String(expected) });
-    document.querySelectorAll('#story-quiz [data-choice]').forEach(b => {
-      b.disabled = true;
-      const v = Number(b.dataset.choice);
-      if (v === expected) b.classList.add('right');
-      else if (v === act) b.classList.add('wrong');
-    });
+    verdict = ok ? `✓ ${s.label(s.expected)}` : `✗ ${s.label(v)}. The answer is ${s.label(s.expected)}.`;
+    why = s.why;
+    if (!ok) session.missed.push({ label: s.miss, expected: s.label(s.expected) });
   }
-  session.idx++;
-  if (ok) {
-    session.correct++;
-    session.streak = (session.streak || 0) + 1;
-    session.bestStreak = Math.max(session.bestStreak || 0, session.streak);
-  } else session.streak = 0;
-  const v = $('story-verdict');
-  v.textContent = verdict;
-  v.className = ok ? 'ok' : 'no';
+  buttons.forEach(b => {
+    b.disabled = true;
+    if (valueOf(b) === s.expected) b.classList.add('right');
+    else if (valueOf(b) === v) b.classList.add('wrong');
+  });
+  if (!s.practice) {
+    session.idx++;
+    session.streak = ok ? session.streak + 1 : 0;
+    session.bestStreak = Math.max(session.bestStreak, session.streak);
+    if (ok) session.correct++;
+  }
+  $('story-verdict').textContent = verdict;
+  $('story-verdict').className = ok ? 'ok' : 'no';
   $('story-why').textContent = why;
   $('story-next').style.display = '';
   renderProgress();
-  if (ok && session.kind === 'hands') session.timers.push(setTimeout(() => advance(), 1100));
+  if (ok && s.type === 'hand' && !s.deviation) session.timers.push(setTimeout(advance, 1500));
+}
+
+function recordHand(s, ok) {
+  const key = scenarioKey(s.cards, s.dealerUp);
+  // stages without surrender grade a different answer for these hands, so skip them
+  if (!s.surrender && expectedPlay(s, null).action !== s.expected) return;
+  const m = grade(state.stats.strategy[key] || { seen: 0, right: 0 }, ok);
+  m.seen = (m.seen || 0) + 1;
+  if (ok) m.right = (m.right || 0) + 1;
+  state.stats.strategy[key] = m;
+  save(state);
 }
 
 function advance() {
-  if (!session || session.awaiting) return;
-  if (session.kind === 'hands') nextHand();
-  else nextQuestion();
+  if (session && session.answered) nextStep();
 }
 
 // ---- finish -----------------------------------------------------------------
 function finish() {
   const s = session;
-  session = null;
-  clearTimers();
+  hideRun();
   const acc = s.idx ? Math.round(100 * s.correct / s.idx) : 0;
   const stars = starsFor(acc);
   const passed = stars >= 1;
-  const prev = starsSaved(s.stage.id);
-  if (passed && stars > prev) {
-    state.stats.story = state.stats.story || {};
-    state.stats.story[s.stage.id] = stars;
-    save(state);
-  }
+  const first = passed && !starsSaved(s.stage.id);
   if (passed) {
+    state.stats.story[s.stage.id] = Math.max(stars, starsSaved(s.stage.id));
     state.stats.drills.unshift({
-      when: Date.now(), mode: `Story · ${s.stage.title}`,
+      when: Date.now(), mode: `Story · ${s.stage.title}`, kind: 'story',
       cards: s.idx, checks: s.idx, correct: s.correct,
-      bestStreak: s.bestStreak || 0, seconds: Math.round((Date.now() - s.t0) / 1000),
+      bestStreak: s.bestStreak, seconds: Math.round((Date.now() - s.t0) / 1000),
     });
     state.stats.drills = state.stats.drills.slice(0, 100);
     save(state);
   }
-  const idx = STAGES.findIndex(x => x.id === s.stage.id);
-  const next = passed && idx + 1 < STAGES.length ? STAGES[idx + 1] : null;
-  const missedRows = s.missed.slice(0, 8).map(m => el('tr', {},
-    el('td', {}, m.label), el('td', {}, m.expected)));
-  $('story-summary').replaceChildren(
-    el('div', { class: 'panel-title' }, passed ? `${s.stage.icon} Stage complete` : `${s.stage.icon} Not quite`),
-    el('div', { class: `big-stat ${acc >= 90 ? 'good' : acc >= 70 ? '' : 'bad'}` },
-      '★'.repeat(Math.max(stars, passed ? 1 : 0)) + '☆'.repeat(3 - Math.max(stars, passed ? 1 : 0))),
-    el('p', { style: 'color:var(--muted);margin:6px 0' },
-      `${s.correct}/${s.idx} correct (${acc}%)${passed ? '' : ' — you need 75% to unlock the next stage.'}`),
-    ...(missedRows.length ? [
-      el('div', { class: 'panel-title', style: 'margin-top:10px' }, 'Missed — correct answers'),
-      el('table', { class: 'stats' },
-        el('tr', {}, el('th', {}, 'Hand'), el('th', {}, 'Correct play')),
-        ...missedRows),
-    ] : []),
-    el('div', { style: 'margin-top:12px;display:flex;gap:10px;flex-wrap:wrap' },
-      el('button', { class: 'btn primary', onclick: () => { hideRun(); openStage(s.stage); } }, passed ? 'Replay for stars' : 'Try again'),
-      ...(next ? [el('button', { class: 'btn', onclick: () => { hideRun(); openStage(next); } }, `Next: ${next.title} →`)] : []),
-      el('button', { class: 'btn', onclick: enterStory }, 'Back to path'),
-    ),
+  const idx = STAGES.indexOf(s.stage);
+  const next = passed ? STAGES[idx + 1] : null;
+  const [who, line] = passed ? s.stage.outro : [CHAPTERS.find(c => c.id === s.stage.chapter).host,
+    s.stage.id === 'moon-table' ? 'The house wins again. It usually does. Same time tomorrow?' : 'Not yet. Look at the ones you missed, then go again. Nobody gets this on the first try.'];
+  const finale = passed && s.stage.id === 'moon-table';
+  fill('story-summary',
+    el('div', { class: 'panel-title' }, finale ? '🌕 You beat the Moon Table' : passed ? `${s.stage.icon} Stage passed` : `${s.stage.icon} Not quite`),
+    el('div', { class: 'big-stat' }, starText(stars)),
+    el('p', { class: 'stage-rules' }, `${s.correct} of ${s.idx} right (${acc}%).${passed ? '' : ' You need 75%.'}`),
+    speech(CAST[who], line),
+    ...(finale ? [speech(CAST.kohaku, 'You did it! Did you see her face?'), speech(CAST.yoru, 'The count was clean the whole way.'),
+      speech(CAST.akane, 'Now do it with a real bankroll. Ask the Bankroll Lab how big it should be first.')] : []),
+    first && s.stage.id === PLAY_GATE ? el('p', { class: 'unlock-note' }, '🃏 Play is unlocked. Try your chart on a real table any time.') : null,
+    s.missed.length ? el('table', { class: 'stats' },
+      el('tr', {}, el('th', {}, 'Missed'), el('th', {}, 'Right answer')),
+      ...s.missed.slice(0, 8).map(m => el('tr', {}, el('td', {}, m.label), el('td', {}, m.expected)))) : null,
+    el('div', { style: 'margin-top:14px;display:flex;gap:10px;flex-wrap:wrap' },
+      next ? el('button', { class: 'btn primary', onclick: () => openStage(next) }, `Next: ${next.title}`) : null,
+      el('button', { class: `btn${next ? '' : ' primary'}`, onclick: () => openStage(s.stage) }, passed ? 'Play it again' : 'Try again'),
+      el('button', { class: 'btn', onclick: enterStory }, 'Back to path')),
   );
-  hideRun();
   $('story-summary').classList.remove('hidden');
+  window.scrollTo(0, 0);
   renderTips();
 }
 
 function endRun() {
-  const s = session;
-  session = null;
-  if (s && s.timers) s.timers.forEach(clearTimeout);
+  hideRun();
   enterStory();
 }
 
 // ---- helpers ----------------------------------------------------------------
 function clearTimers() {
-  if (session && session.timers) session.timers.forEach(clearTimeout);
+  session?.timers.forEach(clearTimeout);
 }
 function renderProgress() {
   $('story-progress-bar').style.width = (100 * session.idx / session.target) + '%';
-}
-function prettyKey(k) {
-  const [kind, total, , up] = k.split('-');
-  const upTxt = up === '11' ? 'A' : up;
-  if (kind === 'pair') return `${total === 'A' ? 'A,A' : `${total},${total}`} v ${upTxt}`;
-  return `${kind} ${total} v ${upTxt}`;
-}
-function fmtN(n) {
-  return n > 0 ? `+${n}` : String(n);
 }
