@@ -3,12 +3,15 @@ import { Table } from '../engine/blackjack.js';
 import { handValue } from '../engine/hand.js';
 import { withDeviations, basicStrategy, insuranceDeviation, betSpread, ACTION_NAMES } from '../engine/strategy.js';
 import { evaluatePlays, rankOdds } from '../engine/ev.js';
-import { cardNode, el, showModal, hideModal, fmtMoney, flipUp, signed } from './cards.js';
+import { cardNode, el, showModal, hideModal, fmtMoney, signed } from './cards.js';
 import { whyText, deviationText } from './explain.js';
 import { save } from './store.js';
 import { sfx, setSoundEnabled } from './sound.js';
 import { openGlossary } from './glossary.js';
-import { mountDealer, dealerReact, dealerDeals, reactionFor } from './dealer.js';
+import { DEALERS, mountDealer, seatDealer, nextDealer, currentDealer, dealerHand, dealerArt, dealerReact, reactionFor } from './dealer.js';
+import { calm, animateCards, measure, sweepCards, slideChips, chipColor } from './deal.js';
+import { createFx, cutIn } from './fx.js';
+import { createDragon } from './dragon.js';
 
 // one table for everyone: the game the lessons teach (6D S17 DAS LS, 75% pen)
 export const GAME_RULES = { numDecks: 6, hitSoft17: false, das: true, surrender: true, penetration: 0.75, minBet: 5 };
@@ -21,11 +24,16 @@ let profileId = null;
 let run = null;
 let pendingBet = 0;
 let countVisible = true;
-let lastKeys = new Set();
+let shownRound = null;      // the round whose cards are on the felt
+const cardNodes = new Map(); // card -> its element, kept between redraws so moves can be animated
+let shownTotals = {};       // totals on screen, held back until the new card has landed
+let pending = null;         // what appears once the cards are face up
+let fx = null;
+let dragon = null;
+let roundsWithDealer = 0;
 let bannerTimer = null;
 let roundSeq = 0;
 let settleFxSeq = -1;
-let holeKeys = new Set();   // dealer cards currently (or last seen) face down
 let lastBankroll = null;    // for the HUD bankroll bump
 let hintShown = false;      // coach answer revealed for the current decision
 let roundsSinceCheck = 0;
@@ -39,6 +47,10 @@ export function initPlay(stateRef, goto) {
   setSoundEnabled(state.settings.sound);
   const $ = id => document.getElementById(id);
   mountDealer($('play-dealer-art'), $('play-dealer-bubble'));
+  const felt = document.querySelector('.table-felt');
+  const px = () => parseFloat(getComputedStyle(felt).getPropertyValue('--art')) || 2; // one art pixel
+  fx = createFx(felt, px);
+  dragon = createDragon(felt, { px, still: calm, isVisible: () => !$('screen-play').classList.contains('hidden') });
 
   document.querySelectorAll('#play-bet-controls [data-chip]').forEach(b =>
     b.addEventListener('click', () => {
@@ -142,11 +154,25 @@ function startRun(id) {
   table.bankroll = run.bankroll;
   pendingBet = GAME_RULES.minBet;
   countVisible = state.settings.showCount;
-  lastKeys = new Set();
+  shownRound = null;
+  cardNodes.clear();
+  shownTotals = {};
+  pending = null;
   roundSeq++;
   gotoFn('play');
+  changeDealer(false);
   renderAll();
-  dealerReact('bet', { delay: 500 });
+  dealerReact('hello', { delay: 500 });
+}
+
+const dealerIsDone = () => state.settings.dealerWho === 'turns' && roundsWithDealer >= 8;
+
+// a new face at the table when the dealers take turns
+function changeDealer(greet = true) {
+  roundsWithDealer = 0;
+  const before = currentDealer();
+  seatDealer(nextDealer(state.settings.dealerWho, before.id));
+  if (greet && currentDealer() !== before) dealerReact('hello', { delay: 500 });
 }
 
 // ---------- round flow ----------
@@ -157,7 +183,8 @@ function nextRound() {
   table.round = null;
   hideBanner();
   renderAll();
-  dealerReact('bet');
+  if (dealerIsDone()) changeDealer();
+  else dealerReact('bet');
 }
 
 function dealRound() {
@@ -176,47 +203,19 @@ function dealRound() {
   hintShown = false;
   table.shuffleIfDue();
   const betNote = gradeBet(bet, table.trueCount);
+  if (dealerIsDone()) changeDealer(false); // for players who tap Deal without Next round
+  roundsWithDealer++;
   table.startRound(bet);
   roundSeq++;
-  holeKeys.clear();
   run.bankroll = table.bankroll;
   save(state);
   sfx('chip');
-  setTimeout(() => sfx('card'), 120);
   hideBanner();
   setMessage('');
   dealerReact(table.round.phase === 'insurance' ? 'ask' : 'deal');
   if (betNote && state.settings.feedback) renderBanner('bad', '💰', betNote, '');
   if (grade !== null && state.settings.shuffleQuiz) askCountCheck('Shuffle! What was the running count?', grade);
   renderAll();
-}
-
-// ---------- animation helpers ----------
-// deal cards face-down, then flip them face-up on landing (dealer-style)
-function scheduleFlip(node, delay = 320) {
-  setTimeout(() => {
-    if (!node.isConnected) return;
-    node.classList.add('flipping');
-    flipUp(node);
-    setTimeout(() => node.classList.remove('flipping'), 600);
-  }, delay);
-}
-
-// gold coin burst over a winning hand
-function coinBurst(host, n = 12) {
-  const colors = ['#f1c40f', '#e67e22', '#f39c12', '#d4af37', '#2ecc71'];
-  for (let i = 0; i < n; i++) {
-    const p = el('span', { class: 'fx-coin' });
-    const ang = -Math.random() * Math.PI;           // upward semicircle
-    const dist = 60 + Math.random() * 80;
-    p.style.setProperty('--dx', `${Math.round(Math.cos(ang) * dist)}px`);
-    p.style.setProperty('--dy', `${Math.round(Math.sin(ang) * dist - 30)}px`);
-    p.style.setProperty('--rot', `${Math.round(Math.random() * 720 - 360)}deg`);
-    p.style.animationDelay = `${(Math.random() * 0.15).toFixed(2)}s`;
-    p.style.background = colors[i % colors.length];
-    host.append(p);
-    setTimeout(() => p.remove(), 1300);
-  }
 }
 
 // bets are half the skill: check the size against the count (never blame a short bankroll)
@@ -249,7 +248,7 @@ function doAction(action) {
   if (!pre.allowed.includes(action)) return;
   table.playerAction(action);
   hintShown = false;
-  sfx(action === 'H' || action === 'D' ? 'card' : 'flip');
+  if (action !== 'H') sfx(action === 'D' || action === 'P' ? 'chip' : 'flip');
   run.bankroll = table.bankroll;
   if (state.settings.feedback) gradeDecision(pre, action);
   save(state);
@@ -366,7 +365,7 @@ function rank(acc, decisions) {
 }
 
 function renderHud() {
-  document.querySelector('.dealer-area').classList.toggle('solo', !state.settings.dealer); // solo = cards only
+  applyLook();
   const hud = document.getElementById('play-hud');
   const acc = run.decisions ? Math.round(100 * run.correct / run.decisions) : 100;
   const peak = (run.history || []).reduce((m, h) => Math.max(m, h.b), run.bankroll);
@@ -389,7 +388,7 @@ function renderHud() {
     <button class="hud-btn ${state.settings.feedback ? '' : 'off'}" id="hud-feedback" title="Instant feedback" aria-label="Instant feedback" aria-pressed="${state.settings.feedback}">🎯</button>
     <button class="hud-btn ${state.settings.others ? '' : 'off'}" id="hud-others" title="Other players at the table" aria-label="Other players at the table: ${state.settings.others}">👥${state.settings.others || ''}</button>
     <button class="hud-btn ${state.settings.sound ? '' : 'off'}" id="hud-sound" title="Sound" aria-label="Sound" aria-pressed="${state.settings.sound}">🔊</button>
-    <button class="hud-btn ${state.settings.dealer ? '' : 'off'}" id="hud-dealer" title="Show the dealer" aria-label="Show the dealer" aria-pressed="${state.settings.dealer}">🎴</button>
+    <button class="hud-btn ${state.settings.dealer ? '' : 'off'}" id="hud-dealer" title="Choose your dealer" aria-label="Choose your dealer">🎴</button>
     <button class="hud-btn" id="hud-glossary" title="What do these words mean?" aria-label="What do these words mean?">📖</button>
     <button class="hud-btn" id="hud-cash" title="Cash out and end the run" aria-label="Cash out and end the run">💵</button>
     </div>`;
@@ -409,11 +408,7 @@ function renderHud() {
       ? `${SEATS.slice(0, state.settings.others).map(s => s.name).join(' and ')} will join from the next round. Count their cards too.`
       : 'You will be alone at the table from the next round.', '');
   });
-  document.getElementById('hud-dealer').addEventListener('click', () => {
-    state.settings.dealer = !state.settings.dealer;
-    save(state);
-    renderHud();
-  });
+  document.getElementById('hud-dealer').addEventListener('click', pickDealer);
   document.getElementById('hud-glossary').addEventListener('click', () => openGlossary());
   document.getElementById('hud-sound').addEventListener('click', () => {
     state.settings.sound = !state.settings.sound;
@@ -425,6 +420,41 @@ function renderHud() {
     if (run.rounds === 0) { gotoFn('runs'); return; }
     confirmCashOut();
   });
+}
+
+// switch the decorations on and off to match the settings
+function applyLook() {
+  const { dealer, effects } = state.settings;
+  document.querySelector('.dealer-area').classList.toggle('solo', !dealer); // solo = cards only
+  fx.set(effects);
+  dragon.set(state.settings.dragon);
+}
+
+function pickDealer() {
+  const choose = (dealer, who) => {
+    const before = currentDealer();
+    Object.assign(state.settings, { dealer, dealerWho: who });
+    save(state);
+    hideModal();
+    renderHud();
+    if (!dealer || who === before.id) return;
+    if (who !== 'turns') seatDealer(who);
+    if (currentDealer() !== before) dealerReact('hello', { delay: 500 });
+  };
+  const { dealer, dealerWho } = state.settings;
+  const option = (d, picked) => {
+    const face = el('div', { class: 'pick-face' }, el('div', { class: 'pick-sprite' }));
+    for (const [k, v] of Object.entries(dealerArt(d))) face.style.setProperty(k, v);
+    return el('button', { class: `pick-dealer${picked ? ' on' : ''}`, 'aria-pressed': String(picked), onclick: () => choose(true, d.id) },
+      face, el('b', {}, d.name), el('span', {}, d.about));
+  };
+  showModal(el('div', {},
+    el('div', { class: 'panel-title' }, 'Choose your dealer'),
+    el('div', { class: 'pick-grid' }, ...DEALERS.map(d => option(d, dealer && dealerWho === d.id))),
+    el('div', { class: 'pick-more' },
+      el('button', { class: `btn${dealer && dealerWho === 'turns' ? ' primary' : ''}`, onclick: () => choose(true, 'turns') }, 'Take turns'),
+      el('button', { class: `btn${dealer ? '' : ' primary'}`, onclick: () => choose(false, dealerWho) }, 'No dealer'),
+      el('button', { class: 'btn', onclick: hideModal }, 'Close'))));
 }
 
 function confirmCashOut() {
@@ -478,96 +508,114 @@ function renderAll() {
   const $ = id => document.getElementById(id);
   if (!table || !run) return;
   const r = table.round;
+  const fresh = r !== shownRound;
+  const layer = $('play-fx-layer');
 
-  $('hdr-bankroll').textContent = fmtMoney(table.bankroll);
-  $('hdr-bankroll').classList.remove('hidden');
-  renderHud();
+  // anything still waiting for a card to land happens now, or never if that round is gone
+  if (pending) {
+    const { round, steps } = pending;
+    pending = null;
+    steps.forEach(s => clearTimeout(s.timer));
+    if (round === r) steps.forEach(s => s.run());
+  }
+  const settling = r && r.phase === 'settle' && r.results && settleFxSeq !== roundSeq;
+
+  // keep each card's element between redraws; only new cards are dealt
+  const before = fresh ? new Map() : measure(cardNodes.values());
+  if (fresh) {
+    if (cardNodes.size) sweepCards(layer, [...cardNodes.values()]);
+    cardNodes.clear();
+    shownTotals = {};
+    shownRound = r;
+  }
+  const dealt = [];
+  const reveal = [];
+  const place = (card, faceUp, order, small = false) => {
+    let node = cardNodes.get(card);
+    if (!node) {
+      node = cardNode(card, { faceDown: !faceUp, small });
+      cardNodes.set(card, node);
+      dealt.push([order, node]);
+    } else if (faceUp && !node.classList.contains('up')) {
+      node.classList.add('up');
+      reveal.push(node);
+    }
+    return node;
+  };
+  const totalText = cards => { const { total, soft } = handValue(cards); return (soft && total !== 21 ? 'soft ' : '') + total; };
+  const onDealt = [];  // runs once your cards are face up
+  const onReveal = []; // runs once the dealer's are too
 
   // dealer
-  const dealerRow = $('play-dealer-cards');
-  dealerRow.replaceChildren();
-  const newKeys = new Set();
-  if (r) {
-    r.dealer.forEach((d, di) => {
-      const key = `d${di}-${d.card.rank}${d.card.suit}`;
-      newKeys.add(key);
-      const isNew = d.faceUp && !lastKeys.has(key);
-      const wasHidden = d.faceUp && holeKeys.has(key);
-      const node = cardNode(d.card, { faceDown: !d.faceUp || isNew || wasHidden });
-      if (d.faceUp) holeKeys.delete(key); else holeKeys.add(key);
-      if (isNew) {
-        node.classList.add('dealt');
-        scheduleFlip(node);
-      } else if (wasHidden) {
-        scheduleFlip(node, 80);
-      }
-      dealerRow.append(node);
-    });
-  }
+  $('play-dealer-cards').replaceChildren(...(r ? r.dealer.map((d, i) => place(d.card, d.faceUp, i * 10 + 9)) : []));
   const badge = $('play-dealer-total');
-  if (r && r.dealer.length) {
-    const visible = r.dealer.filter(d => d.faceUp).map(d => d.card);
-    if (visible.length) {
-      const { total, soft } = handValue(visible);
-      const holeHidden = r.dealer.some(d => !d.faceUp);
-      badge.textContent = (soft && total !== 21 ? `soft ${total}` : String(total)) + (holeHidden ? ' + ?' : '');
-      badge.classList.remove('hidden');
-    } else badge.classList.add('hidden');
-  } else badge.classList.add('hidden');
+  const seen = r ? r.dealer.filter(d => d.faceUp).map(d => d.card) : [];
+  const dealerText = seen.length ? totalText(seen) + (r.dealer.some(d => !d.faceUp) ? ' + ?' : '') : '';
+  badge.textContent = shownTotals.dealer || '';
+  badge.classList.toggle('hidden', !shownTotals.dealer);
+  onReveal.push(() => {
+    shownTotals.dealer = dealerText;
+    badge.textContent = dealerText;
+    badge.classList.toggle('hidden', !dealerText);
+  });
 
   // the other seats
   $('play-others').replaceChildren(...(r ? r.others.map((o, i) => el('div', { class: 'seat' },
-    el('div', { class: 'seat-cards' }, ...o.cards.map(c => cardNode(c, { small: true }))),
+    el('div', { class: 'seat-cards' }, ...o.cards.map((c, ci) => place(c, true, ci * 10 + i, true))),
     el('div', { class: 'seat-name' }, `${SEATS[i].name} ${handValue(o.cards).total}${o.result ? ` · ${o.result}` : ''}`))) : []));
 
   // player hands
-  const handsRow = $('play-hands');
-  handsRow.replaceChildren();
-  if (r) {
-    r.hands.forEach((h, i) => {
-      const cardsBox = el('div', { class: 'cards-row' });
-      h.cards.forEach((c, ci) => {
-        const key = `p${i}-${ci}-${c.rank}${c.suit}`;
-        newKeys.add(key);
-        const isNew = !lastKeys.has(key);
-        const node = cardNode(c, { faceDown: isNew });
-        if (isNew) {
-          node.classList.add('dealt');
-          scheduleFlip(node);
-        }
-        cardsBox.append(node);
-      });
-      const { total, soft } = handValue(h.cards);
-      const meta = el('div', { class: 'hand-meta' },
-        el('span', { class: 'hand-total' }, (soft && total !== 21 ? 'soft ' : '') + total),
-        el('span', { class: 'hand-bet' }, fmtMoney(h.bet)),
-        h.result && r.results ? el('span', {
-          class: `hand-result ${r.results[i].net > 0 ? 'win' : r.results[i].net < 0 ? 'lose' : 'push'}`,
-        }, h.result.toUpperCase()) : '');
-      const handEl = el('div', {
-        class: `player-hand ${i === r.active && r.phase === 'player' ? 'active' : ''}`,
-      }, cardsBox, meta);
-      if (r.phase === 'settle' && r.results && settleFxSeq !== roundSeq) {
-        const net = r.results[i].net;
-        if (net > 0) {
-          handEl.classList.add('result-win');
-          coinBurst(handEl, r.results[i].outcome === 'bj' ? 22 : 12);
-        } else if (net < 0) handEl.classList.add('result-lose');
-      }
-      const coins = Math.max(1, Math.min(6, Math.round(h.bet / (table.rules.minBet * 2) || 1)));
-      const stack = el('div', { class: 'chip-stack' });
-      for (let c = 0; c < coins; c++) {
-        const coin = el('div', { class: `chip-coin${c === coins - 1 ? '' : ' no-anim'}` });
-        coin.style.background = ['#c0392b', '#2e86c1', '#212f3d', '#7d3c98', '#b89420', '#1e8449'][c % 6];
-        stack.append(coin);
-      }
-      handEl.append(stack);
-      handsRow.append(handEl);
+  const handEls = (r ? r.hands : []).map((h, i) => {
+    const text = totalText(h.cards);
+    const total = el('span', { class: `hand-total${shownTotals[i] ? '' : ' waiting'}` }, shownTotals[i] || text);
+    const result = el('span', {});
+    const handEl = el('div', { class: `player-hand ${i === r.active && r.phase === 'player' ? 'active' : ''}` },
+      el('div', { class: 'cards-row' }, ...h.cards.map((c, ci) => place(c, true, ci * 10 + 5 + i))),
+      el('div', { class: 'hand-meta' }, total, el('span', { class: 'hand-bet' }, fmtMoney(h.bet)), result),
+      el('div', { class: 'chip-stack' }, ...Array.from({ length: chipsFor(h.bet) }, (_, c) => {
+        const coin = el('div', { class: 'chip-coin' });
+        coin.style.background = chipColor(c);
+        return coin;
+      })));
+    onDealt.push(() => {
+      shownTotals[i] = text;
+      total.textContent = text;
+      total.classList.remove('waiting');
     });
+    onReveal.push(() => {
+      if (!h.result || !r.results) return;
+      const { net } = r.results[i];
+      result.className = `hand-result ${net > 0 ? 'win' : net < 0 ? 'lose' : 'push'}`;
+      result.textContent = h.result.toUpperCase();
+    });
+    return handEl;
+  });
+  $('play-hands').replaceChildren(...handEls);
+
+  // the dealer's own draws come last; in a new round their two cards are dealt along with yours
+  dealt.sort((a, b) => a[0] - b[0]);
+  const isDraw = ([order]) => !fresh && order % 10 === 9;
+  const { dealtBy, doneBy: wait } = animateCards({
+    before, reveal, dealt: dealt.filter(d => !isDraw(d)).map(d => d[1]), draws: dealt.filter(isDraw).map(d => d[1]),
+    from: state.settings.dealer ? dealerHand() : null,
+    onLand: card => fx.land(centreOf(card), card.matches('.ace, .face-card')),
+  });
+  if (fresh && r) r.hands.forEach((h, i) => slideChips(layer, $('play-bet-amount').offsetParent ? $('play-bet-amount') : document.querySelector('.control-bar'), handEls[i].querySelector('.chip-stack'), chipsFor(h.bet)));
+  if (settling) {
+    settleFxSeq = roundSeq;
+    onReveal.push(() => showResult(r, handEls));
   }
-  const dealt = [...newKeys].filter(k => !lastKeys.has(k)).length;
-  if (dealt) dealerDeals(dealt);
-  lastKeys = newKeys;
+  // the count and the bankroll would give the hidden cards away, so they wait too
+  onReveal.push(() => { renderCount(); $('hdr-bankroll').textContent = fmtMoney(table.bankroll); });
+  if (!settling) renderHud(); else onReveal.push(renderHud);
+  const steps = [[dealtBy, onDealt], [wait, onReveal]].map(([at, list]) => ({ at, run: () => list.forEach(f => f()) }));
+  pending = { round: r, steps };
+  for (const step of [...steps]) {
+    const go = () => { steps.shift(); if (!steps.length) pending = null; step.run(); };
+    if (step.at) step.timer = setTimeout(go, step.at); else go();
+  }
+  $('hdr-bankroll').classList.remove('hidden');
+  dragon.wake();
 
   // phase controls
   const betting = !r || r.phase === 'settle';
@@ -591,35 +639,19 @@ function renderAll() {
     b.classList.toggle('hidden', r?.phase === 'insurance');
   });
 
-  // settle effects + bookkeeping
-  if (r && r.phase === 'settle' && r.results) {
-    const anyBj = r.results.some(x => x.outcome === 'bj');
-    const totalNet = r.results.reduce((s, x) => s + x.net, 0) + r.insuranceNet;
-    setMessage(anyBj
-      ? `<span class="bj-banner">BLACKJACK!</span> <span class="${totalNet > 0 ? 'win' : 'push'}">${totalNet >= 0 ? '+' : ''}${fmtMoney(totalNet)}</span>`
-      : outcomeText(r.results, r.insuranceNet));
-    if (settleFxSeq !== roundSeq) {
-      settleFxSeq = roundSeq;
-      sfx(anyBj ? 'bj' : totalNet > 0 ? 'win' : totalNet < 0 ? 'lose' : 'push');
-      const dv = handValue(r.dealer.map(d => d.card));
-      const badgeEl = $('play-dealer-total');
-      dealerReact(reactionFor({ net: totalNet, playerBlackjack: anyBj, dealerBust: dv.total > 21 }), { delay: 450 });
-      if (dv.total > 21 && badgeEl) {
-        badgeEl.classList.add('bust-flash');
-        setTimeout(() => badgeEl.classList.remove('bust-flash'), 1100);
-      }
-      run.rounds++;
-      run.hands += r.results.length;
-      run.wagered += r.bet;
-      run.net += totalNet;
-      run.bankroll = table.bankroll;
-      run.history = run.history || [{ r: 0, b: run.start }];
-      run.history.push({ r: run.rounds, b: run.bankroll });
-      if (run.history.length > 500) run.history.shift();
-      save(state);
-      renderHud();
-      if (run.bankroll < table.rules.minBet) { setTimeout(() => endRun('bust'), 900); }
-    }
+  // bookkeeping happens straight away; the message and effects wait for the cards
+  if (settling) {
+    run.rounds++;
+    run.hands += r.results.length;
+    run.wagered += r.bet;
+    run.net += netOf(r);
+    run.bankroll = table.bankroll;
+    run.history = run.history || [{ r: 0, b: run.start }];
+    run.history.push({ r: run.rounds, b: run.bankroll });
+    if (run.history.length > 500) run.history.shift();
+    save(state);
+    if (wait) setMessage('');
+    if (run.bankroll < table.rules.minBet) setTimeout(() => endRun('bust'), wait + 900);
   } else if (r && r.phase === 'player') {
     setMessage(''); // drop the insurance question once it is answered
   } else if (!r) {
@@ -627,7 +659,50 @@ function renderAll() {
   }
 
   renderCoach();
-  renderCount();
+}
+
+const netOf = r => r.results.reduce((s, x) => s + x.net, 0) + r.insuranceNet;
+const chipsFor = bet => Math.max(1, Math.min(6, Math.round(bet / (table.rules.minBet * 2) || 1)));
+const centreOf = node => { const b = node.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; };
+
+// the round is over and every card is showing: say who won, and celebrate
+function showResult(r, handEls) {
+  const layer = document.getElementById('play-fx-layer');
+  const badge = document.getElementById('play-dealer-total');
+  const net = netOf(r);
+  const blackjack = r.results.some(x => x.outcome === 'bj');
+  const dealerBust = handValue(r.dealer.map(d => d.card)).total > 21;
+  setMessage(blackjack
+    ? `<span class="bj-banner">BLACKJACK!</span> <span class="${net > 0 ? 'win' : 'push'}">${net >= 0 ? '+' : ''}${fmtMoney(net)}</span>`
+    : outcomeText(r.results, r.insuranceNet));
+  sfx(blackjack ? 'bj' : net > 0 ? 'win' : net < 0 ? 'lose' : 'push');
+  dealerReact(reactionFor({ net, playerBlackjack: blackjack, dealerBust }), { delay: 150 });
+  if (dealerBust) badge.classList.add('bust-flash');
+  setTimeout(() => badge.classList.remove('bust-flash'), 1100);
+
+  r.results.forEach((x, i) => {
+    const hand = handEls[i];
+    hand.classList.add(x.net > 0 ? 'result-win' : x.net < 0 ? 'result-lose' : 'result-push');
+    if (!state.settings.effects) return;
+    const chips = hand.querySelector('.chip-stack');
+    const at = centreOf(hand.querySelector('.cards-row'));
+    if (x.net > 0) {
+      fx.ring(at);
+      fx.coins(at, x.outcome === 'bj' ? 34 : 18);
+      slideChips(layer, badge, chips, chipsFor(x.net), { delay: 120 });
+    } else if (x.net < 0) slideChips(layer, chips, badge, chipsFor(-x.net), { delay: 120 });
+  });
+  if (!state.settings.effects) return;
+  if (net > 0) dragon.rush(blackjack ? 2600 : 1300);
+  if (blackjack && net > 0) {
+    const d = currentDealer();
+    cutIn(layer, { text: 'BLACKJACK!', face: dealerArt(d), tint: d.tint });
+    fx.petals();
+    fx.fire(dragon.mouth, 26);
+  }
+  if (r.results.some(x => x.outcome === 'bust') && !calm()) {
+    document.querySelector('.table-felt').animate([{ transform: 'none' }, { transform: 'translateX(-5px)' }, { transform: 'translateX(4px)' }, { transform: 'translateX(-2px)' }, { transform: 'none' }], { duration: 260 });
+  }
 }
 
 function renderCoach() {

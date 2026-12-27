@@ -36,7 +36,9 @@ maths, including that the engine still matches the measured edge table.
   Open from the start. Grades your plays and your bet sizes against the count,
   can hide the count and quiz you on it, and can seat one or two other
   players so there are more cards to count.
-  Reika, a pixel-art dealer, tosses out the cards and reacts to how each hand ends.
+  Four pixel-art dealers (Reika, Homura, Shion and Kiara) take turns, deal the
+  cards and react to how each hand ends. A golden dragon circles the table. You
+  can pick one dealer, or switch the dealers, dragon and effects off in Settings.
 - **Lessons**: eight lessons from the table layout to playing in a real casino,
   each with practice and a short check.
 - **Count Drill**: one, two or three cards at a time, timed per deck, with the

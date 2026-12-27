@@ -79,7 +79,9 @@ function loadSettingsForm() {
   $('set-coach').value = s.coachMode;
   $('set-others').value = String(s.others);
   $('set-quiz').checked = s.shuffleQuiz;
-  $('set-dealer').checked = s.dealer;
+  $('set-dealer').value = s.dealer ? s.dealerWho : 'none';
+  $('set-dragon').checked = s.dragon;
+  $('set-effects').checked = s.effects;
   $('set-sound').checked = s.sound;
 }
 document.getElementById('set-save').addEventListener('click', () => {
@@ -91,7 +93,10 @@ document.getElementById('set-save').addEventListener('click', () => {
     coachMode: $('set-coach').value,
     others: Number($('set-others').value),
     shuffleQuiz: $('set-quiz').checked,
-    dealer: $('set-dealer').checked,
+    dealer: $('set-dealer').value !== 'none',
+    dealerWho: $('set-dealer').value === 'none' ? state.settings.dealerWho : $('set-dealer').value,
+    dragon: $('set-dragon').checked,
+    effects: $('set-effects').checked,
     sound: $('set-sound').checked,
   });
   setSoundEnabled(state.settings.sound);

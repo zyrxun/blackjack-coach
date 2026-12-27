@@ -20,6 +20,9 @@ Play gated behind 6 lessons + full story path (screen-gate). Added Bankroll
 Lab (engine/lab.js + ui/lab.js): CVCX-lite MC comparing fixed-unit vs
 roll-scaled sizing (EV/h, RoR, time-to-double) on seeded shoes.
 2026-12-27: Play gate removed. The tables are open from the first visit.
+2026-12-27: Table effects. Cards are dealt one at a time (src/ui/deal.js), a
+  golden dragon circles the table (dragon.js), sparks, chips and a blackjack
+  cut-in (fx.js), and four dealers who take turns (dealer.js).
 
 ## Gamification phase (added later same day, COMPLETE)
 

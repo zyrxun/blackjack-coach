@@ -32,7 +32,7 @@ export function cardNode(card, { small = false, faceDown = false, showTag = fals
   const red = card.suit === 'H' || card.suit === 'D';
   const flair = card.rank === 'A' ? 'ace' : ['J', 'Q', 'K'].includes(card.rank) ? 'face-card' : '';
   const c = el('div', { class: `card ${small ? 'small' : ''} ${red ? 'red' : 'black'} ${faceDown ? '' : 'up'} ${flair}`, 'data-card': card.rank + card.suit });
-  const art = el('img', { class: 'face-art', src: ART_SRC[card.rank], alt: '' });
+  const art = el('img', { class: 'face-art', src: ART_SRC[card.rank], alt: '', loading: 'lazy' });
   art.onerror = () => art.remove(); // missing file → classic look
   const front = el('div', { class: 'face front has-art' },
     art,
@@ -41,7 +41,7 @@ export function cardNode(card, { small = false, faceDown = false, showTag = fals
     el('div', { class: 'corner br' }, card.rank, el('br'), SUIT_GLYPH[card.suit]),
     showTag ? el('div', { class: 'tag-badge' }, (HILO_TAGS[card.rank] > 0 ? '+' : '') + HILO_TAGS[card.rank]) : null,
   );
-  const backArt = el('img', { class: 'face-art', src: ART_SRC.back, alt: '' });
+  const backArt = el('img', { class: 'face-art', src: ART_SRC.back, alt: '', loading: 'lazy' });
   backArt.onerror = () => backArt.remove();
   const back = el('div', { class: 'face back has-back-art' }, backArt);
   c.append(front, back);

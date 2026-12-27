@@ -5,7 +5,8 @@ export const DEFAULTS = {
   settings: {
     numDecks: 6, penetration: 0.75, hitSoft17: false, das: true,
     surrender: true, showCount: true, coachHints: true, coachMode: 'ask', others: 0, shuffleQuiz: true,
-    bankroll: 1000, minBet: 5, sound: true, feedback: true, dealer: true, theme: 'festival',
+    bankroll: 1000, minBet: 5, sound: true, feedback: true, dealer: true, dealerWho: 'turns',
+    dragon: true, effects: true, theme: 'festival',
     cardArt: 'classic',
   },
   stats: {
