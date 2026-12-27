@@ -104,6 +104,7 @@ function loadSettingsForm() {
   $('set-coach').value = s.coachMode;
   $('set-others').value = String(s.others);
   $('set-quiz').checked = s.shuffleQuiz;
+  $('set-dealer').checked = s.dealer;
   $('set-sound').checked = s.sound;
 }
 document.getElementById('set-save').addEventListener('click', () => {
@@ -115,6 +116,7 @@ document.getElementById('set-save').addEventListener('click', () => {
     coachMode: $('set-coach').value,
     others: Number($('set-others').value),
     shuffleQuiz: $('set-quiz').checked,
+    dealer: $('set-dealer').checked,
     sound: $('set-sound').checked,
   });
   setSoundEnabled(state.settings.sound);

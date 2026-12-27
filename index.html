@@ -12,7 +12,7 @@
 <link rel="icon" type="image/png" href="icons/icon-192.png?v=2">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=2">
 <link rel="manifest" href="manifest.webmanifest?v=2">
-<link rel="stylesheet" href="src/styles.css?v=6">
+<link rel="stylesheet" href="src/styles.css?v=7">
 </head>
 <body>
 <header class="topbar">
@@ -77,8 +77,12 @@
     </div>
     <div class="table-felt">
       <div class="dealer-area">
-        <div class="area-label">Dealer <span id="play-dealer-total" class="total-badge hidden"></span></div>
-        <div id="play-dealer-cards" class="cards-row"></div>
+        <div class="dealer-booth" aria-hidden="true"><div id="play-dealer-art"></div><div class="dealer-name">REIKA</div></div>
+        <div class="dealer-cards-col">
+          <div class="area-label">Dealer <span id="play-dealer-total" class="total-badge hidden"></span></div>
+          <div id="play-dealer-cards" class="cards-row"></div>
+        </div>
+        <div id="play-dealer-bubble" class="dealer-bubble" aria-hidden="true"></div>
       </div>
       <div class="felt-middle">
         <div class="felt-print" aria-hidden="true">Blackjack pays 3 to 2 · Dealer stands on 17</div>
@@ -329,6 +333,7 @@
           <select id="set-others"><option value="0">None</option><option value="1">One</option><option value="2">Two</option></select>
         </label>
         <label><input type="checkbox" id="set-quiz" checked> Check my count at shuffles, and while it is hidden</label>
+        <label><input type="checkbox" id="set-dealer" checked> Show Reika, the dealer</label>
         <label><input type="checkbox" id="set-sound" checked> Sound effects</label>
       </div>
       <div class="config-row">
