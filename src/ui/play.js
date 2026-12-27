@@ -8,6 +8,7 @@ import { whyText, deviationText } from './explain.js';
 import { save } from './store.js';
 import { sfx, setSoundEnabled } from './sound.js';
 import { openGlossary } from './glossary.js';
+import { mountDealer, dealerReact, dealerDeals, reactionFor } from './dealer.js';
 
 // one table for everyone: the game the lessons teach (6D S17 DAS LS, 75% pen)
 export const GAME_RULES = { numDecks: 6, hitSoft17: false, das: true, surrender: true, penetration: 0.75, minBet: 5 };
@@ -37,6 +38,7 @@ export function initPlay(stateRef, goto) {
   gotoFn = goto;
   setSoundEnabled(state.settings.sound);
   const $ = id => document.getElementById(id);
+  mountDealer($('play-dealer-art'), $('play-dealer-bubble'));
 
   document.querySelectorAll('#play-bet-controls [data-chip]').forEach(b =>
     b.addEventListener('click', () => {
@@ -144,6 +146,7 @@ function startRun(id) {
   roundSeq++;
   gotoFn('play');
   renderAll();
+  dealerReact('bet', { delay: 500 });
 }
 
 // ---------- round flow ----------
@@ -154,6 +157,7 @@ function nextRound() {
   table.round = null;
   hideBanner();
   renderAll();
+  dealerReact('bet');
 }
 
 function dealRound() {
@@ -181,6 +185,7 @@ function dealRound() {
   setTimeout(() => sfx('card'), 120);
   hideBanner();
   setMessage('');
+  dealerReact(table.round.phase === 'insurance' ? 'ask' : 'deal');
   if (betNote && state.settings.feedback) renderBanner('bad', '💰', betNote, '');
   if (grade !== null && state.settings.shuffleQuiz) askCountCheck('Shuffle! What was the running count?', grade);
   renderAll();
@@ -553,6 +558,8 @@ function renderAll() {
       handsRow.append(handEl);
     });
   }
+  const dealt = [...newKeys].filter(k => !lastKeys.has(k)).length;
+  if (dealt) dealerDeals(dealt);
   lastKeys = newKeys;
 
   // phase controls
@@ -589,6 +596,7 @@ function renderAll() {
       sfx(anyBj ? 'bj' : totalNet > 0 ? 'win' : totalNet < 0 ? 'lose' : 'push');
       const dv = handValue(r.dealer.map(d => d.card));
       const badgeEl = $('play-dealer-total');
+      dealerReact(reactionFor({ net: totalNet, playerBlackjack: anyBj, dealerBust: dv.total > 21 }), { delay: 450 });
       if (dv.total > 21 && badgeEl) {
         badgeEl.classList.add('bust-flash');
         setTimeout(() => badgeEl.classList.remove('bust-flash'), 1100);

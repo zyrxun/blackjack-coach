@@ -1141,6 +1141,105 @@ body[data-cardart="anime"] .card .face.back { background: url("assets/anime/back
   .felt-print { display: none; }
 }
 
+/* ==================== DEALER ==================== */
+/* Reika stands left of the dealer's cards, which stay centered on the felt.
+   --px is the size of one art pixel; every part of the dealer is drawn on that grid. */
+.dealer-area { display: grid; grid-template-columns: 1fr auto 1fr; column-gap: 26px; align-items: center; position: relative; }
+.dealer-cards-col { grid-column: 2; align-self: center; min-width: calc(var(--card-w) * 3 + 20px); } /* room for three, so a hit does not nudge the dealer */
+.table-felt .dealer-cards-col .cards-row:has(.card:nth-child(4)) .card + .card { margin-left: calc(var(--card-w) * -0.5); }
+.dealer-booth { --px: 2px; grid-column: 1; justify-self: end; position: relative; margin-bottom: 8px; image-rendering: pixelated; }
+#play-dealer-art { --row: 0; position: relative; }
+.dealer-frame, .dealer-scene, .dealer-bubble, .dealer-name { /* notched pixel corners */
+  clip-path: polygon(0 var(--n), var(--n) var(--n), var(--n) 0, calc(100% - var(--n)) 0, calc(100% - var(--n)) var(--n), 100% var(--n), 100% calc(100% - var(--n)), calc(100% - var(--n)) calc(100% - var(--n)), calc(100% - var(--n)) 100%, var(--n) 100%, var(--n) calc(100% - var(--n)), 0 calc(100% - var(--n)));
+}
+.dealer-frame { --n: calc(var(--px) * 2); padding: calc(var(--px) * 2); background: linear-gradient(#ffe39a 0 50%, #d8913a 50%); filter: none; }
+.dealer-scene {
+  --n: calc(var(--px) * 1); position: relative; overflow: hidden; width: calc(var(--px) * 117); height: calc(var(--px) * 103);
+  background: url("../assets/art/dealer-bg.png") center / 100% 100% no-repeat; image-rendering: pixelated;
+}
+.dealer-sprite {
+  position: absolute; inset: 0; background: url("../assets/art/dealer.png") 0 calc(var(--px) * -103 * var(--row)) / calc(var(--px) * 468) calc(var(--px) * 721) no-repeat;
+  image-rendering: pixelated; animation: dealerHair 1.5s steps(4) infinite, dealerBreathe 3.2s steps(1) infinite;
+}
+@keyframes dealerHair { from { background-position-x: 0; } to { background-position-x: calc(var(--px) * -468); } }
+@keyframes dealerBreathe { 0%, 100% { transform: none; } 45% { transform: translateY(var(--px)); } 95% { transform: none; } }
+#play-dealer-art.blink { --row: 1; }
+#play-dealer-art[data-mood="wink"] { --row: 2; }
+#play-dealer-art[data-mood="smirk"] { --row: 3; }
+#play-dealer-art[data-mood="gasp"] { --row: 4; }
+#play-dealer-art[data-mood="pout"] { --row: 5; }
+#play-dealer-art[data-mood="laugh"] { --row: 6; }
+[data-mood="gasp"] .dealer-sprite { animation: dealerHair 0.6s steps(4) infinite, dealerJolt 0.36s steps(6); }
+[data-mood="laugh"] .dealer-sprite { animation: dealerHair 0.8s steps(4) infinite, dealerBounce 0.32s steps(2) 6; }
+[data-mood="smirk"] .dealer-sprite { animation: dealerHair 1.1s steps(4) infinite, dealerLean 0.4s steps(5) both; }
+@keyframes dealerJolt { 0%, 100% { transform: none; } 20% { transform: translate(calc(var(--px) * -2), calc(var(--px) * -5)); } 40% { transform: translate(calc(var(--px) * 2), calc(var(--px) * -4)); } 60% { transform: translate(calc(var(--px) * -2), 0); } 80% { transform: translateX(var(--px)); } }
+@keyframes dealerBounce { 50% { transform: translateY(calc(var(--px) * -3)); } }
+@keyframes dealerLean { from { transform: none; } to { transform: scale(1.08); } }
+.dealer-sprite { transform-origin: 50% 100%; }
+
+/* anime speed lines burst behind the big reactions; the festival shows the rest of the time */
+.dealer-lines { position: absolute; inset: -30%; opacity: 0; background: repeating-conic-gradient(from 0deg at 50% 50%, var(--ray) 0 4deg, transparent 4deg 11deg, var(--ray) 11deg 13deg, transparent 13deg 20deg); --ray: #ffe27a; }
+[data-mood="laugh"] .dealer-lines { opacity: 0.85; animation: dealerRays 0.4s steps(3) infinite; }
+[data-mood="gasp"] .dealer-lines { --ray: #8fe3ff; opacity: 0.75; animation: dealerRays 0.24s steps(2) infinite; }
+[data-mood="smirk"] .dealer-lines { --ray: #c04bff; opacity: 0.55; animation: dealerRays 0.8s steps(4) infinite; }
+@keyframes dealerRays { to { transform: rotate(20deg); } }
+/* a pout turns the whole scene a little red, and a glint crosses the frame on a smirk */
+.dealer-shine { position: absolute; inset: 0; pointer-events: none; }
+[data-mood="pout"] .dealer-shine { background: linear-gradient(#e0204840, transparent 55%); }
+[data-mood="smirk"] .dealer-shine { background: linear-gradient(110deg, transparent 42%, #ffffff66 42% 48%, transparent 48% 51%, #ffffff44 51% 53%, transparent 53%) 0 0 / 300% 100%; animation: dealerGlint 0.7s steps(12) both; }
+@keyframes dealerGlint { from { background-position-x: 100%; } to { background-position-x: 0; } }
+
+/* petals: one or two art pixels each, some in front of the dealer */
+.dealer-petal { position: absolute; top: calc(var(--px) * -4); left: 12%; width: calc(var(--px) * 2); height: var(--px); background: #ff9dc4; box-shadow: var(--px) var(--px) #e0609a; opacity: 0; animation: dealerPetal 7s steps(56) infinite; }
+.dealer-petal:nth-of-type(2) { left: 88%; animation-delay: -1.3s; }
+.dealer-petal:nth-of-type(3) { left: 30%; animation-delay: -2.6s; animation-duration: 8.5s; }
+.dealer-petal:nth-of-type(4) { left: 104%; animation-delay: -3.7s; z-index: 1; }
+.dealer-petal:nth-of-type(5) { left: 64%; animation-delay: -4.4s; animation-duration: 9s; }
+.dealer-petal:nth-of-type(6) { left: 96%; animation-delay: -5.6s; }
+.dealer-petal:nth-of-type(7) { left: 50%; animation-delay: -6.2s; animation-duration: 8s; z-index: 1; }
+@keyframes dealerPetal { from { transform: none; opacity: 1; } to { transform: translate(calc(var(--px) * -38), calc(var(--px) * 112)); opacity: 1; } }
+
+/* reaction marks */
+.dealer-emote { position: absolute; right: calc(var(--px) * -5); top: calc(var(--px) * -4); width: calc(var(--px) * 16); height: calc(var(--px) * 16); display: none; background: url("../assets/art/dealer-emotes.png") calc(var(--px) * -16 * var(--e, 0)) 0 / calc(var(--px) * 96) 100% no-repeat; image-rendering: pixelated; transform-origin: 0 100%; animation: dealerPop 0.3s steps(5), dealerThrob 0.7s steps(2) 0.3s infinite; }
+[data-mood="wink"] .dealer-emote { display: block; }
+[data-mood="gasp"] .dealer-emote { display: block; --e: 1; }
+[data-mood="pout"] .dealer-emote { display: block; --e: 2; }
+[data-mood="laugh"] .dealer-emote { display: block; --e: 3; }
+[data-mood="smirk"] .dealer-emote { display: block; --e: 4; }
+[data-mood="ask"] .dealer-emote { display: block; --e: 5; }
+@keyframes dealerPop { from { transform: scale(0); } 70% { transform: scale(1.4); } }
+@keyframes dealerThrob { 50% { transform: translateY(calc(var(--px) * -1)); } }
+
+/* a pixel card spins off toward the felt for each card dealt */
+.dealer-toss { position: absolute; left: 78%; top: 62%; width: calc(var(--px) * 11); height: calc(var(--px) * 15); visibility: hidden; background: repeating-linear-gradient(45deg, #c4213c 0 calc(var(--px) * 1.5), #8f1430 calc(var(--px) * 1.5) calc(var(--px) * 3)); border: var(--px) solid #fff7ea; box-shadow: 0 0 0 var(--px) #1a102c; z-index: 2; }
+.dealer-toss.go { visibility: visible; animation: dealerToss 0.26s steps(7) var(--cards, 1) forwards; }
+@keyframes dealerToss { from { transform: none; opacity: 1; } 99% { transform: translate(calc(var(--px) * 62), calc(var(--px) * -10)) rotate(300deg); opacity: 1; } to { transform: translate(calc(var(--px) * 62), calc(var(--px) * -10)); opacity: 0; } }
+
+.dealer-name {
+  --n: 2px; position: absolute; left: 50%; bottom: -10px; transform: translateX(-50%); padding: 3px 16px; z-index: 1;
+  background: #1a102c; color: #ffd98a; font: 700 0.86em/1.3 ui-monospace, Menlo, Consolas, monospace; letter-spacing: 3px; text-indent: 3px; box-shadow: inset 0 0 0 2px #d8913a;
+}
+.dealer-bubble {
+  --n: 4px; grid-column: 3; justify-self: start; max-width: 200px; padding: 11px 16px; background: #fffdf5; color: #1a102c; box-shadow: inset 0 0 0 4px #1a102c;
+  font: 700 1em/1.3 ui-monospace, Menlo, Consolas, monospace; opacity: 0; transform: scale(0.6); transform-origin: 0 50%; transition: opacity 0.12s steps(2), transform 0.2s steps(4); pointer-events: none;
+}
+.dealer-bubble span { visibility: hidden; }
+.dealer-bubble.on { opacity: 1; transform: none; }
+
+@media (min-width: 1240px) { .dealer-booth { --px: 2.5px; } }
+@media (max-width: 1100px) and (min-width: 761px) { .dealer-booth { --px: 1.75px; } .dealer-area { column-gap: 16px; } }
+
+@media (max-width: 760px) {
+  .dealer-area { grid-template-columns: auto minmax(0, 1fr); column-gap: 10px; }
+  .dealer-booth { --px: 1.3333px; justify-self: start; }
+  .dealer-name { font-size: 0.68em; padding: 2px 10px; bottom: -8px; }
+  .dealer-cards-col { min-width: 0; }
+  .table-felt .dealer-cards-col .cards-row { flex-wrap: nowrap; }
+  .table-felt .dealer-cards-col .cards-row:has(.card:nth-child(3)) .card + .card { margin-left: calc(var(--card-w) * -0.5); }
+  .table-felt .dealer-cards-col .cards-row:has(.card:nth-child(5)) .card + .card { margin-left: calc(var(--card-w) * -0.75); }
+  .dealer-bubble { --n: 3px; grid-column: auto; position: absolute; left: 22%; top: calc(100% + 4px); z-index: 3; max-width: none; padding: 6px 12px; font-size: 0.84em; white-space: nowrap; transform-origin: 0 0; box-shadow: inset 0 0 0 3px #1a102c; }
+}
+
 /* respect reduced motion: no decorative animation or transition */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
