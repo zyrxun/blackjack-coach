@@ -1,11 +1,36 @@
 // Blackjack Coach service worker — offline support for the installed app.
 // strategy: navigation = network-first (deploys propagate), assets = cache-first.
-const VERSION = 'v1';
+const VERSION = 'v2'; // bump whenever any cached file changes
 const CACHE = `bjc-${VERSION}`;
-const PRECACHE = ['./', 'index.html', 'manifest.webmanifest'];
+const PRECACHE = [
+  './', 'index.html', 'manifest.webmanifest', 'src/styles.css?v=5',
+  // anime deck
+  ...['J', 'Q', 'K', 'A'].flatMap(r => ['S', 'H', 'D', 'C'].map(s => `src/assets/anime/${r}${s}.svg`)),
+  'src/assets/anime/back.svg',
+  'src/engine/blackjack.js',
+  'src/engine/count.js',
+  'src/engine/curriculum.js',
+  'src/engine/evaluator.js',
+  'src/engine/hand.js',
+  'src/engine/lab.js',
+  'src/engine/shoe.js',
+  'src/engine/spaced.js',
+  'src/engine/strategy.js',
+  'src/ui/app.js',
+  'src/ui/cards.js',
+  'src/ui/drill.js',
+  'src/ui/glossary.js',
+  'src/ui/lab.js',
+  'src/ui/lessons.js',
+  'src/ui/play.js',
+  'src/ui/sound.js',
+  'src/ui/store.js',
+  'src/ui/story.js',
+  'src/ui/trainer.js',
+];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(PRECACHE)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(PRECACHE.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', e => {

@@ -67,7 +67,7 @@ function startLab() {
       ),
       el('p', { style: 'color:var(--muted);font-size:0.85em' },
         'Same shoes, same decisions — only bet sizing differs. Scaling your unit to the CURRENT roll is how pros keep risk of ruin low; frozen units on a hurt roll are how bankrolls die. This is a model, not a promise.'),
-      ...(bankroll <= unit * 1000 ? [el('p', { style: 'color:var(--gold);font-size:0.85em' },
+      ...(bankroll <= unit * 1000 ? [el('p', { style: 'color:var(--gold-text);font-size:0.85em' },
         `Note: at ${fmtMoney(bankroll)} the scaled unit never leaves the table minimum (scaling needs roughly $1,000 of roll per $1 of unit) — that's why both rows match.`)] : []),
     );
     running = false;
